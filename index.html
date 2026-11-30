@@ -168,7 +168,6 @@
     #moreBtn { display: inline-block; }
     #status { font-size: 11px; line-height: 1.3; max-height: 2.6em; overflow: hidden; }
     #status.summary { display: none; }
-    #retryOsm { padding: 3px 8px; font-size: 12px; }
     #list li { padding: 8px 12px; }
     #detail { left: 8px; bottom: 8px; width: calc(100% - 16px); max-height: 70%; }
     /* Settings: a bottom sheet over the list, so it doesn't push the list off the screen */
@@ -212,11 +211,10 @@
       <div class="row chk">
         <label title="Motorhome aires, camper parking, regular parking and rest stops"><input type="checkbox" id="showVan" checked> Van stops</label>
         <label title="Campsites"><input type="checkbox" id="showCamping"> Campsites</label>
-        <label title="Public toilets from Google and OpenStreetMap (searched only while ticked)"><input type="checkbox" id="showToilets"> Toilets</label>
+        <label title="Public toilets from Google (searched only while ticked)"><input type="checkbox" id="showToilets"> Toilets</label>
         <label title="Show laundromats on the map (a Places search per view)"><input type="checkbox" id="showLaundry"> Laundromats</label>
         <label title="Show shopping malls on the map (a Places search per view)"><input type="checkbox" id="showMalls"> Malls</label>
         <label title="Show supermarkets on the map (a Places search per view)"><input type="checkbox" id="showSupermarkets"> Supermarkets</label>
-        <div id="osmStats" class="meta" style="grid-column: 1 / -1"></div>
         <div id="searchStats" class="meta" style="grid-column: 1 / -1"></div>
         <label title="Opening the app within 100 m of a place on the map marks the nearest one as visited"><input type="checkbox" id="autoVisit" checked> Auto-mark visited</label>
       </div>
@@ -241,7 +239,6 @@
       </div>
     </div>
     <div id="status"></div>
-    <button id="retryOsm" hidden>Retry OSM toilets</button>
   </div>
   <ul id="list"></ul>
 </aside>
@@ -348,7 +345,7 @@ function kindOf(p, via = []) {
 let map, Place, AdvancedMarkerElement;
 let spots = [];            // {id, source, name, lat, lng, address, url, rating, count}
 const markers = new Map(); // id -> marker
-const toiletMarkers = { google: [], osm: [] };
+const toiletMarkers = { google: [] };
 let searchSeq = 0;
 
 // Only http(s) URLs become links; anything else from a data source is dropped.
@@ -432,9 +429,8 @@ $("saveKey").onclick = () => {
 $("showToilets").onchange = () => {
   if ($("showToilets").checked) { $("search").click(); return; }
   Object.values(toiletMarkers).flat().forEach((m) => (m.map = null));
-  toiletMarkers.google = []; toiletMarkers.osm = [];
-  toiletLists.google = []; toiletLists.osm = [];
-  $("retryOsm").hidden = true;
+  toiletMarkers.google = [];
+  toiletLists.google = [];
   setExtra("");
   if (!$("detail").hidden && curSpot?.source === "toilet") $("detail").hidden = true;
 };
@@ -577,7 +573,7 @@ $("search").onclick = async () => {
       const googleToiletsP = Place.searchByText({ textQuery: "public toilet", includedType: "public_bathroom", fields: ["id", "displayName", "location", "googleMapsURI"], locationRestriction: bounds, maxResultCount: 20 })
         .then(({ places }) => places)
         .catch((e) => { console.warn("Toilet search failed:", e.message); return null; });
-      loadToilets(googleToiletsP, fetchOsmToilets(bounds), bounds, token); // not awaited: toilets fill in as they arrive
+      loadToilets(googleToiletsP, token); // not awaited: toilets fill in as they arrive
     }
     loadPois(bounds);
   } catch (e) {
@@ -654,61 +650,8 @@ function metersBetween(a, b) {
   return 2 * R * Math.asin(Math.sqrt(h));
 }
 
-// OpenStreetMap toilets via public Overpass servers, tried in order (the main one is often busy).
-// Each gets its own time limit; null when none answers. Only the visible map area is sent.
-const OVERPASS = [
-  { url: "https://overpass-api.de/api/interpreter", ms: 10000 },
-  { url: "https://maps.mail.ru/osm/tools/overpass/api/interpreter", ms: 30000 },
-];
-// Reliability log for the OSM servers (this browser only, last 300 attempts), summarised in Settings, to decide whether to keep OSM.
-const OSM_LOG_KEY = "osm_log";
-const osmLog = () => { try { return JSON.parse(store.get(OSM_LOG_KEY) || "[]"); } catch { return []; } };
-function logOsm(entry) { store.set(OSM_LOG_KEY, JSON.stringify(osmLog().concat({ t: Date.now(), ...entry }).slice(-300))); paintOsmStats(); }
-function paintOsmStats() {
-  const box = $("osmStats");
-  if (!box) return;
-  const loads = osmLog().filter((e) => e.load && Date.now() - e.t < 30 * 864e5);
-  if (!loads.length) { box.textContent = "OSM toilets: no loads tracked yet."; return; }
-  const ok = loads.filter((e) => e.ok), ms = ok.map((e) => e.ms).sort((a, b) => a - b);
-  box.textContent = "OSM toilets, last 30 days: " + ok.length + " of " + loads.length + " loads worked" + (ms.length ? ", typical wait " + (ms[Math.floor(ms.length / 2)] / 1000).toFixed(1) + " s" : "") + ".";
-}
-async function fetchOsmToilets(bounds) {
-  const b = bounds.toJSON();
-  if (b.east - b.west > 1.5 || b.north - b.south > 1.5) return { tooWide: true };
-  const q = `[out:json][timeout:25];nwr["amenity"="toilets"](${b.south},${b.west},${b.north},${b.east});out center tags;`;
-  const t0 = performance.now();
-  for (const server of OVERPASS) {
-    const host = new URL(server.url).hostname, s0 = performance.now();
-    const ctl = new AbortController();
-    const timer = setTimeout(() => ctl.abort(), server.ms);
-    try {
-      const r = await fetch(server.url, { method: "POST", body: "data=" + encodeURIComponent(q), headers: { "Content-Type": "application/x-www-form-urlencoded" }, signal: ctl.signal });
-      if (!r.ok) { logOsm({ host, result: "HTTP " + r.status, ms: Math.round(performance.now() - s0) }); continue; }
-      const elements = (await r.json()).elements;
-      logOsm({ host, result: "ok", ms: Math.round(performance.now() - s0), n: elements.length });
-      logOsm({ load: true, ok: true, ms: Math.round(performance.now() - t0) });
-      return { elements };
-    } catch (e) {
-      logOsm({ host, result: e.name === "AbortError" ? "timeout" : "error", ms: Math.round(performance.now() - s0) });
-      console.warn("OSM toilets failed on " + host + ":", e.message);
-    } finally { clearTimeout(timer); }
-  }
-  logOsm({ load: true, ok: false, ms: Math.round(performance.now() - t0) });
-  return null;
-}
-
-function osmFacts(t) {
-  const f = [];
-  if (t.fee === "yes") f.push("Paid" + (t.charge ? ": " + t.charge : "")); else if (t.fee === "no") f.push("Free");
-  if (t.access === "customers") f.push("Customers only"); else if (t.access === "private" || t.access === "no") f.push("Not public");
-  if (t.wheelchair === "yes") f.push("Wheelchair accessible"); else if (t.wheelchair === "limited") f.push("Limited wheelchair access"); else if (t.wheelchair === "no") f.push("Not wheelchair accessible");
-  if (t.changing_table === "yes") f.push("Baby changing");
-  if (t.opening_hours) f.push("Hours: " + t.opening_hours);
-  return f;
-}
-
 const mergeById = (old, add) => [...new Map([...old, ...add].map((t) => [t.id, t])).values()].slice(-600);
-const toiletLists = { google: [], osm: [] }; // last drawn, so hiding / unhiding a toilet can redraw without a new search
+const toiletLists = { google: [] }; // last drawn, so hiding / unhiding a toilet can redraw without a new search
 function drawToilets(list, origin) {
   toiletLists[origin] = list;
   toiletMarkers[origin].forEach((m) => (m.map = null));
@@ -777,47 +720,14 @@ async function loadPoi(kind, bounds) {
 const loadPois = (bounds) => Object.keys(POIS).forEach((k) => loadPoi(k, bounds));
 Object.entries(POIS).forEach(([kind, cfg]) => { $(cfg.box).onchange = () => loadPoi(kind, map && map.getBounds()); });
 
-let lastToilets = null; // {bounds, googleList, gNote}: what a manual OSM retry needs
-
-async function loadToilets(googleP, osmP, bounds, token) {
+// Public toilets come from Google only (OpenStreetMap was dropped: its public servers were too slow and unreliable).
+async function loadToilets(googleP, token) {
   const g = await googleP;
   if (token !== searchSeq) return;
   const googleList = (g || []).map((p) => ({ id: "t:" + p.id, source: "toilet", origin: "google", kind: "toilet", name: p.displayName || "Public toilet", url: p.googleMapsURI, lat: p.location.lat(), lng: p.location.lng() }));
   drawToilets(mergeById(toiletLists.google, googleList), "google"); // keep toilets found earlier
-  const gNote = g ? " " + googleList.length + " Google toilets" + (g.length >= 20 ? " (cap of 20; zoom in for more)" : "") : " Google toilets could not be loaded";
-  lastToilets = { bounds, googleList, gNote };
-  $("retryOsm").hidden = true;
-  setExtra(gNote + ", OSM toilets loading…");
-  handleOsm(await osmP, token);
+  setExtra(g ? " " + googleList.length + " Google toilets" + (g.length >= 20 ? " (cap of 20; zoom in for more)" : "") + "." : " Google toilets could not be loaded.");
 }
-
-function handleOsm(o, token) {
-  if (token !== searchSeq || !lastToilets) return;
-  const { googleList, gNote } = lastToilets;
-  if (!o || o.tooWide) {
-    drawToilets([], "osm");
-    setExtra(gNote + (o ? ", OSM toilets: zoom in to load them." : ", OSM toilets unavailable (server busy)."));
-    $("retryOsm").hidden = !!o;
-    return;
-  }
-  $("retryOsm").hidden = true;
-  const osmAll = o.elements.map((e) => ({
-    id: "o:" + e.type + e.id, source: "toilet", origin: "osm", kind: "toilet", name: e.tags?.name || "Public toilet",
-    url: "https://www.openstreetmap.org/" + e.type + "/" + e.id, lat: e.lat ?? e.center?.lat, lng: e.lon ?? e.center?.lon, facts: osmFacts(e.tags || {}),
-  })).filter((t) => Number.isFinite(t.lat) && Number.isFinite(t.lng));
-  // Same toilet already known from Google (within 50 m): keep the Google one.
-  const osmList = osmAll.filter((t) => !googleList.some((gt) => metersBetween(t, gt) <= 50));
-  drawToilets(mergeById(toiletLists.osm, osmList), "osm");
-  setExtra(gNote + " + " + osmList.length + " from OSM" + (osmAll.length > osmList.length ? " (" + (osmAll.length - osmList.length) + " duplicates skipped)" : "") + ".");
-}
-
-$("retryOsm").onclick = async () => {
-  if (!lastToilets) return;
-  const token = searchSeq;
-  $("retryOsm").hidden = true;
-  setExtra(lastToilets.gNote + ", OSM toilets loading…");
-  handleOsm(await fetchOsmToilets(lastToilets.bounds), token);
-};
 
 // Weather: Open-Meteo (no key). One forecast per ~11 km grid cell, 7 days, shared by nearby spots.
 const WX = new Map(); // "lat,lng" cell -> {time[], code[], max[], min[], rain[]}
@@ -1406,7 +1316,7 @@ function checkDwell() {
   if (!lastFix || !$("autoVisit").checked || Date.now() - openedAt >= ARRIVE_WINDOW) return;
   let best = null, bd = Infinity;
   // Every kind of place on the map counts: spots, toilets, laundromats, malls and supermarkets. The nearest one is marked.
-  const places = spots.concat(toiletLists.google, toiletLists.osm, Object.values(poiMarkers).flat().map((m) => m.poiData).filter(Boolean));
+  const places = spots.concat(toiletLists.google, Object.values(poiMarkers).flat().map((m) => m.poiData).filter(Boolean));
   for (const s of places) { const d = metersBetween(s, lastFix); if (d < bd) { bd = d; best = s; } }
   if (!best || bd > ARRIVE_R || visited.has(best.id)) return;
   openedAt = 0; // one mark per opening
@@ -1541,7 +1451,7 @@ async function showDetail(s) {
   const origin = s.origin || s.source;
   const badge = origin === "user" ? el("span", "★", "tag p4n") : el("span", origin === "p4n" ? "P" : origin === "osm" ? "OSM" : "G", "tag " + (origin === "p4n" ? "p4n" : origin === "osm" ? "osm" : "google"));
   if (origin === "user") badge.title = "Your own spot";
-  if (origin === "osm") badge.title = "OpenStreetMap";
+  if (origin === "osm") badge.title = "OpenStreetMap (saved before OSM was dropped)";
   const top = el("div", null, "top");
   top.append(badge, head);
   const metaText = (rating, count, loaded) => [(KINDS[s.kind] ? KINDS[s.kind].glyph + " " + KINDS[s.kind].label : ""), rating ? "★ " + rating : (loaded ? "No rating" : ""), count ? count + " reviews" : ""].filter(Boolean).join(" · ");
@@ -1604,7 +1514,7 @@ async function showDetail(s) {
         if (hiddenPois.has(s.id)) { poiMarkers[s.kind].filter((m) => m.poiId === s.id).forEach((m) => (m.map = null)); poiMarkers[s.kind] = poiMarkers[s.kind].filter((m) => m.poiId !== s.id); }
         else loadPoi(s.kind, map.getBounds());
       }
-      else if (s.source === "toilet") drawToilets(toiletLists[s.origin] || [], s.origin);
+      else if (s.source === "toilet" && toiletMarkers[s.origin]) drawToilets(toiletLists[s.origin] || [], s.origin);
       else if (hiddenPois.has(s.id)) { // remove just this pin and list row: a full redraw would close this card and its Undo
         const m = markers.get(s.id); if (m) { m.map = null; markers.delete(s.id); }
         document.querySelector('#list li[data-id="' + CSS.escape(s.id) + '"]')?.remove();
@@ -1659,7 +1569,7 @@ async function showDetail(s) {
 }
 
 document.querySelectorAll("#wxopts button").forEach((b) => (b.disabled = true)); // until Heat map is ticked
-paintOsmStats();
+try { localStorage.removeItem("osm_log"); } catch { /* storage blocked */ } // OSM tracking is gone
 // Search stats for the last 7 days (this device): searches made, Google requests they used, and searches skipped
 // because the area was already searched (see coveredNow). Shown in Settings, to judge how much the memory saves.
 const STATS_KEY = "search_stats";

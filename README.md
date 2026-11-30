@@ -11,8 +11,8 @@ A single-page web app for finding van and camper spots: Google Places results (c
 ## Data sources
 
 - Google Maps JavaScript API and Places API (New): needs your own key and billing account.
-- [Open-Meteo](https://open-meteo.com/): weather, elevation and the temperature map, no key (free tier, non-commercial use).
-- OpenStreetMap via Overpass: public toilets (ODbL licence). Servers are often busy.
+- [MET Norway](https://api.met.no/) Locationforecast: weather and the temperature map (CC BY 4.0), fetched through the app's Cloudflare Worker (`worker.js`).
+- [Open-Meteo](https://open-meteo.com/): elevation, no key (free tier, non-commercial use).
 
 Park4night is not used: its terms do not allow bulk extraction.
 
