@@ -98,6 +98,8 @@
   #detail .visbtn.on { color: #fff; background: #2f9e44; border-color: #2f9e44; }
   .pin .vis { display: none; position: absolute; bottom: -9px; left: -11px; width: 18px; height: 18px; border-radius: 50%; background: #2f9e44; color: #fff; border: 1px solid #111; font-size: 11px; font-weight: 800; line-height: 16px; text-align: center; pointer-events: none; }
   .pin.is-visited .vis { display: block; }
+  .pin .acc { display: none; position: absolute; bottom: -9px; right: -11px; width: 18px; height: 18px; border-radius: 50%; background: #f59f00; color: #111; border: 1px solid #111; font-size: 11px; font-weight: 800; line-height: 16px; text-align: center; pointer-events: none; }
+  .pin.hard .acc { display: block; }
   #onboard { position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; padding: 24px; background: var(--bg); color: var(--text); }
   #onboard[hidden] { display: none; }
   #onboard .card { width: min(380px, 100%); display: grid; gap: 14px; justify-items: center; text-align: center; }
@@ -113,6 +115,7 @@
   #detail .amen { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 4px; }
   #detail .amen button { padding: 3px 9px; font-size: 12px; border-radius: 14px; }
   #detail .amen button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #detail .amen.warn button.on { background: #e8590c; border-color: #e8590c; }
   #toast { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 200; display: flex; gap: 10px; align-items: center; max-width: calc(100% - 24px); padding: 8px 12px; border-radius: 10px; background: var(--panel); color: var(--text); border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0,0,0,.45); font-size: 13px; }
   #toast[hidden] { display: none; }
   #detail .favbtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
@@ -653,7 +656,9 @@ function pin(source, name, kind, id) {
   lbl.textContent = name;
   const vis = document.createElement("span"); // "been here" badge, shown by markFavs()
   vis.className = "vis"; vis.textContent = "✓";
-  el.append(lbl, vis);
+  const acc = document.createElement("span"); // hard-to-reach badge, shown by markFavs()
+  acc.className = "acc"; acc.textContent = "⚠";
+  el.append(lbl, vis, acc);
   return el;
 }
 
@@ -1362,6 +1367,10 @@ const visited = new Map((() => { try { return Object.entries(JSON.parse(store.ge
 const saveVisited = () => { store.set("visited", JSON.stringify(Object.fromEntries(visited))); markChanged(); };
 // Your own notes on what a place has (shower, toilet, bins, drinking water, grey water disposal), keyed by place id; saved like favourites and synced to the account.
 const AMENITIES = [["shower", "🚿", "Shower"], ["toilet", "🚻", "Toilet"], ["bins", "🗑️", "Bins"], ["water", "🚰", "Water"], ["greywater", "🪣", "Grey water disposal"]];
+// Access warnings, noted the same way; any of them puts a small ⚠ on the place's pin.
+const ACCESS = [["narrow", "↔️", "Narrow road"], ["hairpins", "〰️", "Hairpins / steep"], ["unpaved", "🪨", "Unpaved track"], ["limit", "🚧", "Height or width limit"]];
+const NOTE_KEYS = [...AMENITIES, ...ACCESS].map(([k]) => k);
+const hardAccess = (id) => ACCESS.some(([k]) => facilities.get(id)?.[k]);
 const facilities = new Map((() => { try { return Object.entries(JSON.parse(store.get("facilities") || "{}")); } catch { return []; } })());
 const saveFacilities = () => { store.set("facilities", JSON.stringify(Object.fromEntries(facilities))); markChanged(); };
 
@@ -1431,7 +1440,7 @@ const favTypeOn = (kind) => $(TYPE_BOX[kind] || "showVan").checked; // every oth
 // Star badge on every pin that is a favourite, plus a pin for each favourite that has none in the current results.
 function markFavs() {
   if (!map) return;
-  document.querySelectorAll(".pin[data-id]").forEach((e) => { e.classList.toggle("is-fav", favs.has(e.dataset.id)); e.classList.toggle("is-visited", visited.has(e.dataset.id)); });
+  document.querySelectorAll(".pin[data-id]").forEach((e) => { e.classList.toggle("is-fav", favs.has(e.dataset.id)); e.classList.toggle("is-visited", visited.has(e.dataset.id)); e.classList.toggle("hard", hardAccess(e.dataset.id)); });
   favMarkers.forEach((m) => (m.map = null));
   favMarkers = [];
   const present = new Set([...document.querySelectorAll(".pin[data-id]:not(.fav-own)")].map((e) => e.dataset.id));
@@ -1442,6 +1451,7 @@ function markFavs() {
     content.classList.add("fav-own");
     content.classList.toggle("is-fav", favs.has(id));
     content.classList.toggle("is-visited", visited.has(id));
+    content.classList.toggle("hard", hardAccess(id));
     if (f.source === "toilet" || f.source === "poi") content.classList.add("small");
     const m = new AdvancedMarkerElement({ map, position: { lat: f.lat, lng: f.lng }, title: f.name, content, zIndex: 900 });
     m.addListener("click", () => showDetail(f));
@@ -1475,23 +1485,25 @@ async function showDetail(s) {
   paintVis();
   box.replaceChildren(close, star, vbtn, top, meta);
   if (visited.has(s.id)) box.append(el("div", "✓ Visited " + new Date(visited.get(s.id).at).toLocaleDateString(), "meta"));
-  { // tap to note what the place has; tap again to remove
-    const row = el("div", null, "amen");
-    row.append(el("span", "Has:", "meta"));
-    for (const [k, icon, label] of AMENITIES) {
+  // Your notes: what the place has, and how hard it is to reach. Tap to note, tap again to remove.
+  const noteRow = (title, list, cls) => {
+    const row = el("div", null, "amen " + cls);
+    row.append(el("span", title, "meta"));
+    for (const [k, icon, label] of list) {
       const b = el("button", icon + " " + label);
-      const paint = () => { const on = !!facilities.get(s.id)?.[k]; b.classList.toggle("on", on); b.title = on ? "You noted a " + label.toLowerCase() + " here (tap to remove)" : "Tap if there is a " + label.toLowerCase() + " here"; };
+      const paint = () => { const on = !!facilities.get(s.id)?.[k]; b.classList.toggle("on", on); b.title = on ? "Noted: " + label + " (tap to remove)" : "Tap to note: " + label; };
       b.onclick = () => {
         const f = { ...(facilities.get(s.id) || {}) };
         if (f[k]) delete f[k]; else f[k] = true;
-        if (AMENITIES.some(([x]) => f[x])) facilities.set(s.id, { ...f, at: Date.now() }); else facilities.delete(s.id);
-        saveFacilities(); paint();
+        if (NOTE_KEYS.some((x) => f[x])) facilities.set(s.id, { ...f, at: Date.now() }); else facilities.delete(s.id);
+        saveFacilities(); paint(); markFavs();
       };
       paint();
       row.append(b);
     }
-    box.append(row);
-  }
+    return row;
+  };
+  box.append(noteRow("Has:", AMENITIES, ""), noteRow("Access:", ACCESS, "warn"));
   curSpot = s;
   const wbox = el("div", null); wbox.id = "wxbox";
   box.append(wbox);
