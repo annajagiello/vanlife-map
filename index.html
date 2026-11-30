@@ -489,14 +489,15 @@ function coveredNow(b, z) {
 
 // Auto-search: after the map settles, search again when the view moved a quarter of a screen or more, or zoomed in a level or more.
 // Each search is several Places requests (billed), so it only runs from zoom AUTO_MIN_ZOOM and after a 1.2 s pause.
-const AUTO_MIN_ZOOM = 10;
-let lastSearch = null, autoTimer = null;
+const AUTO_MIN_ZOOM = 8; // zoomed further out, Google's 20-results-per-query limit makes a search show too little to be useful
+let lastSearch = null, autoTimer = null, searchAgain = false;
 function autoSearch() {
   clearTimeout(autoTimer);
   if (!map) return;
   autoTimer = setTimeout(() => {
     const b = map.getBounds(), z = map.getZoom();
-    if (!b || $("search").disabled) return;
+    if (!b) return;
+    if ($("search").disabled) { searchAgain = true; return; } // a search is running: check again as soon as it ends
     if (z < AUTO_MIN_ZOOM) { if (!spots.length) setStatus("Zoom in to see spots (they load automatically from zoom " + AUTO_MIN_ZOOM + ")."); return; }
     // Moved: the view centre is more than a quarter of the searched span away from the last centre (a small nudge doesn't count).
     const c = b.getCenter(), lb = lastSearch?.bounds, lc = lb?.getCenter();
@@ -506,7 +507,7 @@ function autoSearch() {
       if (coveredNow(b, z)) bumpStat("saved"); // would have searched, but this area is already known
       else $("search").click();
     }
-  }, 1200);
+  }, 350);
 }
 
 $("search").onclick = async () => {
@@ -522,10 +523,12 @@ $("search").onclick = async () => {
     // A query returns at most 20 places. When it comes back full, search the four quarters of the view as well
     // (one level only, so a search stays at most 5 requests per query).
     let capped = false;
-    const searchArea = async (q, b, depth) => {
+    const zoomedOut = map.getZoom() < 10;
+    const searchArea = async (q, b, depth, first) => {
       const { places } = await Place.searchByText({ textQuery: q.textQuery, fields: FIELDS, locationRestriction: b, maxResultCount: 20 });
+      if (first) first(places); // show this query's first page straight away
       if (places.length < 20) return places;
-      if (depth >= 1) { capped = true; return places; }
+      if (depth >= 1 || zoomedOut) { capped = true; return places; }
       const ne = b.getNorthEast(), sw = b.getSouthWest(), c = b.getCenter();
       const quads = [
         { north: ne.lat(), south: c.lat(), east: ne.lng(), west: c.lng() }, { north: ne.lat(), south: c.lat(), east: c.lng(), west: sw.lng() },
@@ -534,7 +537,38 @@ $("search").onclick = async () => {
       const parts = await Promise.all(quads.map((qb) => searchArea(q, qb, depth + 1)));
       return [...new Map([...places, ...parts.flat()].map((p) => [p.id, p])).values()];
     };
-    const results = await Promise.all(queries.map((q) => searchArea(q, bounds, 0)));
+    // Each query's first answer is put on the map as soon as it arrives; the quarter searches (dense areas) follow.
+    const early = queries.map(() => []);
+    const results = await Promise.all(queries.map((q, i) => searchArea(q, bounds, 0, (places) => {
+      if (token !== searchSeq) return;
+      early[i] = places;
+      showResults(early, queries, bounds);
+    })));
+    if (token !== searchSeq) return;
+    const { google, hidden, closed, garages } = showResults(results, queries, bounds);
+    checkDwell(); // new results near you may mean you have arrived somewhere
+    covered.push({ b: bounds, zoom: lastSearch.zoom, layers: activeLayers(), capped, at: Date.now() });
+    if (covered.length > 40) covered.shift();
+    setStatus(google.length + " Google spots" + (hidden ? ", " + hidden + " other businesses hidden" : "") + (closed ? ", " + closed + " closed now hidden" : "") + (garages ? ", " + garages + " garages hidden" : "") + (capped ? " (very dense area: some spots may be missing, zoom in for more)" : "") + ".", true);
+    // Public toilets and shops (map only).
+    const wantToilets = $("showToilets").checked;
+    if (wantToilets) {
+      const googleToiletsP = Place.searchByText({ textQuery: "public toilet", includedType: "public_bathroom", fields: ["id", "displayName", "location", "googleMapsURI"], locationRestriction: bounds, maxResultCount: 20 })
+        .then(({ places }) => places)
+        .catch((e) => { console.warn("Toilet search failed:", e.message); return null; });
+      loadToilets(googleToiletsP, fetchOsmToilets(bounds), bounds, token); // not awaited: toilets fill in as they arrive
+    }
+    loadPois(bounds);
+  } catch (e) {
+    setStatus("Error: " + e.message);
+  } finally {
+    $("search").disabled = false;
+    if (searchAgain) { searchAgain = false; autoSearch(); } // the map moved while this search ran
+  }
+};
+
+// Turns search answers (one list per query) into spots and puts them on the map; called with partial and with final answers.
+function showResults(results, queries, bounds) {
     const byId = new Map();
     const via = new Map(); // place id -> place types of the queries that returned it
     results.forEach((places, i) => places.forEach((p) => {
@@ -543,12 +577,6 @@ $("search").onclick = async () => {
     }));
     // Opening hours are not part of the search any more (cost), so "open now" is shown in the card, not filtered here.
     const openNow = new Map();
-    // Public toilets (map only). Basic fields keep this request cheap.
-    const wantToilets = $("showToilets").checked;
-    const googleToiletsP = !wantToilets ? Promise.resolve(null) : Place.searchByText({ textQuery: "public toilet", includedType: "public_bathroom", fields: ["id", "displayName", "location", "googleMapsURI"], locationRestriction: bounds, maxResultCount: 20 })
-      .then(({ places }) => places)
-      .catch((e) => { console.warn("Toilet search failed:", e.message); return null; });
-    const osmToiletsP = wantToilets ? fetchOsmToilets(bounds) : Promise.resolve(null);
     let hidden = 0, closed = 0, garages = 0;
     const google = [...byId.values()]
       .filter((p) => !isGarage(p, kindOf(p, via.get(p.id)).kind) || (garages++, false))
@@ -562,21 +590,11 @@ $("search").onclick = async () => {
     // Keep spots found earlier outside this view, so panning adds spots instead of replacing them; inside the view the new results win.
     const kept = spots.filter((s) => s.source === "google" && !bounds.contains({ lat: s.lat, lng: s.lng }));
     const c0 = bounds.getCenter();
-    const oldNear = kept.sort((a, b) => metersBetween(a, c0.toJSON()) - metersBetween(b, c0.toJSON())).slice(0, 400);
+    const oldNear = kept.sort((a, b) => metersBetween(a, c0.toJSON()) - metersBetween(b, c0.toJSON())).slice(0, 1500);
     spots = spots.filter((s) => s.source !== "google").concat(oldNear, google);
     render();
-    checkDwell(); // new results near you may mean you have arrived somewhere
-    covered.push({ b: bounds, zoom: lastSearch.zoom, layers: activeLayers(), capped, at: Date.now() });
-    if (covered.length > 40) covered.shift();
-    setStatus(google.length + " Google spots" + (hidden ? ", " + hidden + " other businesses hidden" : "") + (closed ? ", " + closed + " closed now hidden" : "") + (garages ? ", " + garages + " garages hidden" : "") + (capped ? " (very dense area: some spots may be missing, zoom in for more)" : "") + ".", true);
-    if (wantToilets) loadToilets(googleToiletsP, osmToiletsP, bounds, token); // not awaited: toilets fill in as they arrive
-    loadPois(bounds);
-  } catch (e) {
-    setStatus("Error: " + e.message);
-  } finally {
-    $("search").disabled = false;
-  }
-};
+    return { google, hidden, closed, garages };
+}
 
 // Slot for Park4night data: a JSON array of {name, lat, lng, url?, rating?}. Not wired to any live source.
 $("p4nFile").onchange = async (ev) => {
@@ -1254,8 +1272,8 @@ for (let i = 0; i < 7; i++) {
 });
 
 function render() {
-  markers.forEach((m) => (m.map = null));
-  markers.clear();
+  // Pins already on the map stay as they are (no flicker, no rebuilding hundreds of markers); only new ones are added and
+  // ones that are no longer shown are removed.
   const list = $("list");
   list.replaceChildren();
   const order = Object.keys(KINDS); // camping, rv, camper parking, parking, other
@@ -1264,13 +1282,17 @@ function render() {
   const VAN = ["rv", "camperpark", "parking", "reststop"];
   const shown = spots.filter((s) => !(s.kind === "camping" ? !showCamping : VAN.includes(s.kind) && !showVan) && !hiddenPois.has(s.id)); // toilet info is loaded per card now, so there is no "only with toilet" filter
   if (!shown.some((s) => !$("detail").hidden && $("detail").querySelector("h2")?.textContent === s.name)) $("detail").hidden = true;
+  const keepIds = new Set(shown.map((s) => s.id));
+  markers.forEach((m, id) => { if (!keepIds.has(id)) { m.map = null; markers.delete(id); } });
   for (const s of shown) {
-    const m = new AdvancedMarkerElement({ map, position: { lat: s.lat, lng: s.lng }, title: s.name, content: pin(s.source, s.name, s.kind, s.id) });
-    m.addListener("click", () => select(s.id, false));
-    m.content.append(el("span", "⛰", "mt"));
-    const wxp = el("span", null, "wx wxpin"); wxp.dataset.sid = s.id;
-    m.content.append(wxp);
-    markers.set(s.id, m);
+    if (!markers.has(s.id)) {
+      const m = new AdvancedMarkerElement({ map, position: { lat: s.lat, lng: s.lng }, title: s.name, content: pin(s.source, s.name, s.kind, s.id) });
+      m.addListener("click", () => select(s.id, false));
+      m.content.append(el("span", "⛰", "mt"));
+      const wxp = el("span", null, "wx wxpin"); wxp.dataset.sid = s.id;
+      m.content.append(wxp);
+      markers.set(s.id, m);
+    }
 
     const li = document.createElement("li");
     li.dataset.id = s.id;
@@ -1393,8 +1415,8 @@ $("autoVisit").addEventListener("change", () => store.set("auto_visit", $("autoV
 // automatically, see watchVisits().
 const visited = new Map((() => { try { return Object.entries(JSON.parse(store.get("visited") || "{}")); } catch { return []; } })());
 const saveVisited = () => { store.set("visited", JSON.stringify(Object.fromEntries(visited))); markChanged(); };
-// Your own notes on what a place has (shower, toilet, bins), keyed by place id; saved like favourites and synced to the account.
-const AMENITIES = [["shower", "🚿", "Shower"], ["toilet", "🚻", "Toilet"], ["bins", "🗑️", "Bins"]];
+// Your own notes on what a place has (shower, toilet, bins, drinking water, grey water disposal), keyed by place id; saved like favourites and synced to the account.
+const AMENITIES = [["shower", "🚿", "Shower"], ["toilet", "🚻", "Toilet"], ["bins", "🗑️", "Bins"], ["water", "🚰", "Water"], ["greywater", "🪣", "Grey water disposal"]];
 const facilities = new Map((() => { try { return Object.entries(JSON.parse(store.get("facilities") || "{}")); } catch { return []; } })());
 const saveFacilities = () => { store.set("facilities", JSON.stringify(Object.fromEntries(facilities))); markChanged(); };
 function setVisited(s, on) {
