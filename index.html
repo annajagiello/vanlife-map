@@ -404,6 +404,7 @@ async function init() {
     map.addListener("idle", () => scheduleHeat(700));
     map.addListener("maptypeid_changed", applyBlend);
     map.addListener("idle", autoSearch);
+    map.addListener("idle", alignMapButtons);
     markFavs(); // saved favourites appear straight away
     syncMySpotsIntoMap(); // and your own spots
     map.addListener("click", () => setSheet(false)); // tap the map to close the mobile settings sheet
@@ -481,6 +482,18 @@ function locate() {
 $("locate").onclick = locate;
 // The "my location" button sits on the map, bottom right, like in Google Maps; it turns blue once your position is known.
 $("locBtn").onclick = locate;
+// Stack the + and location buttons above Google's camera control with equal gaps, lined up on its right edge. Google places
+// its control itself (its height and the copyright line vary by screen), so measure it instead of guessing.
+function alignMapButtons() {
+  const cam = document.querySelector('#map [aria-label="Map camera controls"]');
+  if (!cam) return;
+  const wrap = $("mapwrap").getBoundingClientRect(), c = cam.getBoundingClientRect(), GAP = 10;
+  if (!c.height) return;
+  const right = Math.round(wrap.right - c.right), locBottom = Math.round(wrap.bottom - c.top + GAP);
+  Object.assign($("locBtn").style, { right: right + "px", bottom: locBottom + "px" });
+  Object.assign($("addBtn").style, { right: right + "px", bottom: locBottom + 40 + GAP + "px" });
+}
+if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(alignMapButtons)).observe($("mapwrap")); // the map area changes height (bar shown / hidden, rotation)
 
 $("gotoBtn").onclick = async () => {
   const q = $("goto").value.trim();
