@@ -77,6 +77,7 @@
   .pin .wxpin { position: absolute; left: 100%; top: 50%; transform: translate(6px, -50%); padding: 2px 6px; border-radius: 10px; background: #fff; color: #111; border: 1px solid #111; font-size: 12px; font-weight: 700; line-height: 1.2; box-shadow: 0 1px 4px rgba(0,0,0,.5); pointer-events: none; }
   .pin .mt { display: none; position: absolute; top: -9px; right: -11px; width: 17px; height: 17px; border-radius: 50%; background: #fff; color: #111; box-shadow: 0 1px 3px rgba(0,0,0,.45); font-size: 11px; line-height: 15px; text-align: center; pointer-events: none; }
   .pin.high .mt { display: block; }
+  .pin.steep .mt { width: auto; padding: 0 3px; border-radius: 9px; background: #f59f00; } /* mountain spot with a steep climb around it */
   .pin .wxpin:empty, .pin .wxpin.skip { display: none; }
   .meta .wx { float: right; color: var(--text); font-size: 13px; }
   #days { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -857,9 +858,44 @@ async function loadElevations(points) {
   } catch (e) { elevFailedAt = Date.now(); console.warn("Elevation unavailable:", e.message); } // weather then falls back to the cell's own elevation
 }
 
+// Hard access, from the terrain (free, no Google request): for mountain spots, the land is sampled on two rings around the
+// spot (1.5 km and 3 km, 8 directions). A spot far above its surroundings is almost always reached by a steep, winding road:
+// 250 m or more above the lowest point within 1.5 km, or 350 m within 3 km. Checked once per spot and kept on this device.
+const TERRAIN_KEY = "terrain_v1";
+const TERRAIN = new Map((() => { try { return Object.entries(JSON.parse(store.get(TERRAIN_KEY) || "{}")); } catch { return []; } })()); // ek(spot) -> { d15, d30 }
+const steepOf = (p) => { const t = TERRAIN.get(ek(p)); return t && (t.d15 >= 250 || t.d30 >= 350) ? t : null; };
+function ringPoints(p) {
+  const out = [], R = 6371000;
+  for (const dist of [1500, 3000]) for (let i = 0; i < 8; i++) {
+    const b = (i * 45 * Math.PI) / 180, dLat = (dist * Math.cos(b)) / R, dLng = (dist * Math.sin(b)) / (R * Math.cos((p.lat * Math.PI) / 180));
+    out.push({ lat: p.lat + (dLat * 180) / Math.PI, lng: p.lng + (dLng * 180) / Math.PI, ring: dist });
+  }
+  return out;
+}
+async function loadTerrain(points) {
+  const todo = points.filter((p) => isHigh(p) && !TERRAIN.has(ek(p)));
+  if (!todo.length) return;
+  try {
+    for (let i = 0; i < todo.length; i += 6) { // 6 spots x 16 points = 96 locations per elevation request (limit 100)
+      const chunk = todo.slice(i, i + 6), rings = chunk.map(ringPoints), pts = rings.flat();
+      const r = await omFetch("https://api.open-meteo.com/v1/elevation?latitude=" + pts.map((q) => q.lat.toFixed(4)).join(",") + "&longitude=" + pts.map((q) => q.lng.toFixed(4)).join(","), pts.length);
+      if (!r.ok) throw new Error("HTTP " + r.status);
+      const elev = (await r.json()).elevation;
+      chunk.forEach((p, n) => {
+        const own = elevOf(p), ring = rings[n].map((q, k) => ({ ...q, e: elev[n * 16 + k] }));
+        const low = (dist) => Math.min(...ring.filter((q) => q.ring === dist).map((q) => q.e));
+        TERRAIN.set(ek(p), { d15: Math.round(own - low(1500)), d30: Math.round(own - Math.min(low(1500), low(3000))) });
+      });
+    }
+    store.set(TERRAIN_KEY, JSON.stringify(Object.fromEntries(TERRAIN)));
+  } catch (e) { console.warn("Terrain check unavailable:", e.message); }
+  updateWx();
+}
+
 async function loadWeather(points) {
   await loadElevations(points);
   updateWx(); // mountain icons only need the elevation
+  loadTerrain(points); // not awaited: the ⛰⚠ badges appear when it is done
   const need = [...new Set(points.map((p) => wxKey(p.lat, p.lng, elevOf(p))))].filter((k) => !WX.has(k));
   if (!need.length || Date.now() - wxFailedAt < 30000) { updateWx(); return; }
   try {
@@ -885,7 +921,13 @@ function updateWx() {
     e.textContent = w ? (isHigh(sp) ? "⛰ " : "") + wxText(w, wDay) : "";
     if (w) e.title = wmo(w.code[wDay]).text + ", high / low, rain " + w.rain[wDay] + " mm" + (isHigh(sp) ? ", mountain spot" : "");
   });
-  markers.forEach((m, id) => { const sp = spots.find((x) => x.id === id); m.content.classList.toggle("high", !!sp && isHigh(sp)); });
+  markers.forEach((m, id) => {
+    const sp = spots.find((x) => x.id === id), high = !!sp && isHigh(sp), steep = high && !!steepOf(sp);
+    m.content.classList.toggle("high", high);
+    m.content.classList.toggle("steep", steep);
+    const mt = m.content.querySelector(".mt");
+    if (mt) mt.textContent = steep ? "⛰⚠" : "⛰";
+  });
   if (curSpot && !$("detail").hidden) fillWxBox(curSpot);
   thinWx();
   scheduleHeat(150);
@@ -1146,6 +1188,8 @@ function fillWxBox(s) {
   const m = wmo(w.code[wDay]);
   box.append(el("div", m.icon + " " + m.text + " · " + Math.round(w.max[wDay]) + "° / " + Math.round(w.min[wDay]) + "°", "now"));
   box.append(el("div", wxDayLabel(wDay, true) + " · high / low · rain " + w.rain[wDay] + " mm" + (isHigh(s) ? " · ⛰ mountain spot" : ""), "meta"));
+  const st = isHigh(s) && steepOf(s);
+  if (st) box.append(el("div", "⛰⚠ Steep climb around this spot: " + Math.max(st.d15, st.d30) + " m above the land within " + (st.d15 >= 250 ? "1.5" : "3") + " km. Expect a steep, winding road (estimated from the terrain).", "meta"));
   const strip = el("div", null); strip.id = "wxstrip";
   for (let i = 0; i < w.code.length; i++) {
     const b = el("button", null); b.dataset.i = i; b.className = i === wDay ? "on" : "";
