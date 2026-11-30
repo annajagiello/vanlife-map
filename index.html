@@ -130,6 +130,9 @@
   #mapMode { border-top: 1px solid var(--line); padding-top: 6px; }
   #wxbar button { padding: 3px 6px; font-size: 11px; line-height: 1.15; white-space: nowrap; }
   #wxbar button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #locBtn { position: absolute; right: 10px; bottom: 96px; z-index: 6; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 0; background: var(--panel); color: var(--muted); box-shadow: 0 1px 4px rgba(0,0,0,.4); display: grid; place-items: center; }
+  #locBtn svg { width: 22px; height: 22px; fill: currentColor; stroke: currentColor; }
+  #locBtn.on { color: #1a73e8; }
   #fsBtn { position: absolute; right: 10px; top: 10px; z-index: 6; width: 40px; height: 40px; padding: 0; font-size: 20px; line-height: 1; border-radius: 2px; background: var(--panel); color: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,.4); }
   #mapwrap.fs { position: fixed; inset: 0; z-index: 100; height: auto; } /* where the Fullscreen API is missing (iPhone) */
   #mapwrap:fullscreen { background: var(--bg); }
@@ -186,7 +189,7 @@
       <div class="row">
         <input type="text" id="goto" placeholder="Go to a place (e.g. Algarve)" style="flex:1">
         <button id="gotoBtn">Go</button>
-        <button id="locate" title="Zoom to my location">📍</button>
+        <button id="locate" title="Zoom to my location" hidden>📍</button>
         <button id="moreBtn" aria-expanded="false" aria-label="Settings" title="Settings">⚙</button>
       </div>
       <div class="row" id="searchrow" style="margin-top:10px">
@@ -234,7 +237,7 @@
 <div id="toast" hidden></div>
 <div id="onboard" hidden></div>
 <div id="panelHandle" aria-label="Show controls: swipe up or tap"></div>
-<div id="mapwrap"><div id="map"></div><button id="fsBtn" aria-label="Full screen" title="Full screen">⛶</button><div id="wxbar" hidden><div id="mapDays"></div><div id="mapMode"></div></div><div id="legend" hidden></div><div id="detail" hidden></div></div>
+<div id="mapwrap"><div id="map"></div><button id="locBtn" aria-label="Show my location" title="Show my location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.5" fill="none" stroke-width="2"/><path d="M12 1.5v3.5M12 19v3.5M1.5 12H5M19 12h3.5" stroke-width="2"/></svg></button><button id="fsBtn" aria-label="Full screen" title="Full screen">⛶</button><div id="wxbar" hidden><div id="mapDays"></div><div id="mapMode"></div></div><div id="legend" hidden></div><div id="detail" hidden></div></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -435,6 +438,7 @@ function locate() {
       const dot = document.createElement("div");
       dot.style.cssText = "width:16px;height:16px;border-radius:50%;background:#1a73e8;border:3px solid #fff;box-shadow:0 0 0 2px #1a73e8,0 0 0 8px rgba(26,115,232,.25);transform:translateY(50%)";
       meMarker = new AdvancedMarkerElement({ map, position: here, title: "You are here", content: dot, zIndex: 500 });
+      $("locBtn").classList.add("on");
     } else meMarker.position = here;
     return here;
   };
@@ -464,6 +468,8 @@ function locate() {
   }, (err) => { if (!first) fail(err); }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 0 });
 }
 $("locate").onclick = locate;
+// The "my location" button sits on the map, bottom right, like in Google Maps; it turns blue once your position is known.
+$("locBtn").onclick = locate;
 
 $("gotoBtn").onclick = async () => {
   const q = $("goto").value.trim();
