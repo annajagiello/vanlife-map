@@ -224,6 +224,7 @@
         <label title="Show supermarkets on the map (a Places search per view)"><input type="checkbox" id="showSupermarkets"> Supermarkets</label>
         <div id="searchStats" class="meta" style="grid-column: 1 / -1"></div>
         <label title="Low emission zones (city centres with entry rules for older vehicles), from OpenStreetMap"><input type="checkbox" id="showLez" checked> Low emission zones</label>
+        <label title="Italian ZTL entry cameras (limited traffic zones), from OpenStreetMap"><input type="checkbox" id="showZtl" checked> ZTL gates (Italy)</label>
         <label title="Opening the app within 100 m of a place on the map marks the nearest one as visited"><input type="checkbox" id="autoVisit" checked> Auto-mark visited</label>
       </div>
       <div class="sect">Weather</div>
@@ -253,11 +254,11 @@
 <div id="toast" hidden></div>
 <div id="onboard" hidden></div>
 <div id="panelHandle" aria-label="Show controls: swipe up or tap"></div>
-<div id="mapwrap"><div id="map"></div><div id="lezCredit" hidden>Low emission zones © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div><button id="addBtn" aria-label="Add a spot" title="Add a spot">+</button><div id="addCross" hidden>📍</div><div id="addBar" hidden></div><button id="locBtn" aria-label="Show my location" title="Show my location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.5" fill="none" stroke-width="2"/><path d="M12 1.5v3.5M12 19v3.5M1.5 12H5M19 12h3.5" stroke-width="2"/></svg></button><button id="fsBtn" aria-label="Full screen" title="Full screen">⛶</button><div id="wxbar" hidden><div id="mapDays"></div><div id="mapMode"></div></div><div id="legend" hidden></div><div id="detail" hidden></div></div>
+<div id="mapwrap"><div id="map"></div><div id="lezCredit" hidden>Zones &amp; ZTL gates © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div><button id="addBtn" aria-label="Add a spot" title="Add a spot">+</button><div id="addCross" hidden>📍</div><div id="addBar" hidden></div><button id="locBtn" aria-label="Show my location" title="Show my location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.5" fill="none" stroke-width="2"/><path d="M12 1.5v3.5M12 19v3.5M1.5 12H5M19 12h3.5" stroke-width="2"/></svg></button><button id="fsBtn" aria-label="Full screen" title="Full screen">⛶</button><div id="wxbar" hidden><div id="mapDays"></div><div id="mapMode"></div></div><div id="legend" hidden></div><div id="detail" hidden></div></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
-const SETTINGS_KEY = "settings_v1", SETTING_BOXES = ["showVan", "showCamping", "showToilets", "showLaundry", "showMalls", "showSupermarkets", "heatOn", "showLez"];
+const SETTINGS_KEY = "settings_v1", SETTING_BOXES = ["showVan", "showCamping", "showToilets", "showLaundry", "showMalls", "showSupermarkets", "heatOn", "showLez", "showZtl"];
 function saveSettings() {
   const st = { mode: heatMode, panelHidden: document.body.classList.contains("nopanel") };
   SETTING_BOXES.forEach((id) => (st[id] = $(id).checked));
@@ -305,6 +306,7 @@ const KINDS = {
   water: { label: "Water point", glyph: "🚰", color: "#1c7ed6" }, // the last three only come from spots you add yourself
   dump: { label: "Grey water disposal", glyph: "🪣", color: "#5f3dc4" },
   mine: { label: "Spot", glyph: "★", color: "#e8590c" },
+  ztl: { label: "ZTL gate", glyph: "🚫", color: "#c92a2a" },
 };
 // Place.isOpen() is not available in the current Maps library, so check the periods ourselves.
 // Google days are 0 = Sunday. A period without "close" that opens Sunday 00:00 means open 24/7.
@@ -509,8 +511,44 @@ async function showLez() {
     lezLoading = false;
   }
   map.data.setStyle({ visible: on, fillColor: "#e03131", fillOpacity: 0.08, strokeColor: "#e03131", strokeOpacity: 0.75, strokeWeight: 1.5, clickable: true, zIndex: 0 });
-  $("lezCredit").hidden = !on || !lezLoaded;
+  await showZtl();
+  $("lezCredit").hidden = !((on && lezLoaded) || ztlVisible);
 }
+// ZTL gates (ztl.geojson, built from OpenStreetMap by tools/build_ztl.py): entry cameras of Italian limited traffic zones,
+// shown from zoom 11. Driving through one without a permit gets a fine.
+let ztlMarkers = null, ztlVisible = false;
+async function showZtl() {
+  const on = $("showZtl").checked && map && map.getZoom() >= 11;
+  if (on && !ztlMarkers) {
+    ztlMarkers = [];
+    try {
+      const gj = await fetch("ztl.geojson").then((r) => r.json());
+      for (const f of gj.features) {
+        const [lng, lat] = f.geometry.coordinates, pr = f.properties;
+        const content = pin("google", pr.name || "ZTL gate", "ztl", "z:" + pr.osm);
+        content.classList.add("small");
+        const m = new AdvancedMarkerElement({ position: { lat, lng }, title: (pr.name || "ZTL gate") + " (entry camera)", content, zIndex: 2 });
+        m.addListener("click", () => ztlCard(pr));
+        ztlMarkers.push(m);
+      }
+    } catch (e) { console.warn("ZTL gates unavailable:", e.message); }
+  }
+  if (ztlMarkers && on !== ztlVisible) ztlMarkers.forEach((m) => (m.map = on ? map : null));
+  ztlVisible = on && !!ztlMarkers?.length;
+}
+function ztlCard(pr) {
+  detailSeq++;
+  const box = $("detail");
+  const close = el("button", "×", "close"); close.onclick = () => { box.hidden = true; };
+  box.replaceChildren(close, el("h2", "🚫 ZTL entry camera"), el("div", (pr.name || "Limited traffic zone") + (pr.ref ? " · gate " + pr.ref : ""), "meta"),
+    el("p", "Driving past this gate without a permit gets a fine: the camera reads number plates. Some ZTLs are open at certain hours; check the sign at the gate."));
+  if (pr.rules) box.append(el("div", "Rules in the map data: " + pr.rules, "meta"));
+  const osm = el("a", "Gate on OpenStreetMap ↗"); osm.href = "https://www.openstreetmap.org/" + pr.osm; osm.target = "_blank"; osm.rel = "noopener";
+  const p = el("p"); p.append(osm); box.append(p);
+  box.append(el("div", "© OpenStreetMap contributors (ODbL)", "meta"));
+  box.hidden = false;
+}
+$("showZtl").addEventListener("change", showLez);
 function lezCard(f) {
   detailSeq++;
   const box = $("detail");
