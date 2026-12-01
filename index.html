@@ -134,6 +134,9 @@
   #mapMode { border-top: 1px solid var(--line); padding-top: 6px; }
   #wxbar button { padding: 3px 6px; font-size: 11px; line-height: 1.15; white-space: nowrap; }
   #wxbar button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #lezCredit { position: absolute; left: 8px; bottom: 26px; z-index: 5; padding: 1px 6px; border-radius: 4px; background: rgba(255,255,255,.85); color: #333; font-size: 10px; }
+  #lezCredit[hidden] { display: none; }
+  #lezCredit a { color: #1a73e8; }
   #addBtn { position: absolute; right: 10px; bottom: 146px; z-index: 6; width: 40px; height: 40px; padding: 0; border-radius: 50%; border: 0; background: var(--panel); color: var(--text); box-shadow: 0 1px 4px rgba(0,0,0,.4); font-size: 26px; line-height: 40px; }
   #addCross { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -100%); z-index: 7; font-size: 38px; line-height: 1; pointer-events: none; filter: drop-shadow(0 2px 3px rgba(0,0,0,.5)); }
   #addCross[hidden], #addBar[hidden] { display: none; }
@@ -220,6 +223,7 @@
         <label title="Show shopping malls on the map (a Places search per view)"><input type="checkbox" id="showMalls"> Malls</label>
         <label title="Show supermarkets on the map (a Places search per view)"><input type="checkbox" id="showSupermarkets"> Supermarkets</label>
         <div id="searchStats" class="meta" style="grid-column: 1 / -1"></div>
+        <label title="Low emission zones (city centres with entry rules for older vehicles), from OpenStreetMap"><input type="checkbox" id="showLez" checked> Low emission zones</label>
         <label title="Opening the app within 100 m of a place on the map marks the nearest one as visited"><input type="checkbox" id="autoVisit" checked> Auto-mark visited</label>
       </div>
       <div class="sect">Weather</div>
@@ -249,11 +253,11 @@
 <div id="toast" hidden></div>
 <div id="onboard" hidden></div>
 <div id="panelHandle" aria-label="Show controls: swipe up or tap"></div>
-<div id="mapwrap"><div id="map"></div><button id="addBtn" aria-label="Add a spot" title="Add a spot">+</button><div id="addCross" hidden>📍</div><div id="addBar" hidden></div><button id="locBtn" aria-label="Show my location" title="Show my location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.5" fill="none" stroke-width="2"/><path d="M12 1.5v3.5M12 19v3.5M1.5 12H5M19 12h3.5" stroke-width="2"/></svg></button><button id="fsBtn" aria-label="Full screen" title="Full screen">⛶</button><div id="wxbar" hidden><div id="mapDays"></div><div id="mapMode"></div></div><div id="legend" hidden></div><div id="detail" hidden></div></div>
+<div id="mapwrap"><div id="map"></div><div id="lezCredit" hidden>Low emission zones © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div><button id="addBtn" aria-label="Add a spot" title="Add a spot">+</button><div id="addCross" hidden>📍</div><div id="addBar" hidden></div><button id="locBtn" aria-label="Show my location" title="Show my location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.5" fill="none" stroke-width="2"/><path d="M12 1.5v3.5M12 19v3.5M1.5 12H5M19 12h3.5" stroke-width="2"/></svg></button><button id="fsBtn" aria-label="Full screen" title="Full screen">⛶</button><div id="wxbar" hidden><div id="mapDays"></div><div id="mapMode"></div></div><div id="legend" hidden></div><div id="detail" hidden></div></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
-const SETTINGS_KEY = "settings_v1", SETTING_BOXES = ["showVan", "showCamping", "showToilets", "showLaundry", "showMalls", "showSupermarkets", "heatOn"];
+const SETTINGS_KEY = "settings_v1", SETTING_BOXES = ["showVan", "showCamping", "showToilets", "showLaundry", "showMalls", "showSupermarkets", "heatOn", "showLez"];
 function saveSettings() {
   const st = { mode: heatMode, panelHidden: document.body.classList.contains("nopanel") };
   SETTING_BOXES.forEach((id) => (st[id] = $(id).checked));
@@ -409,6 +413,7 @@ async function init() {
     map.addListener("maptypeid_changed", applyBlend);
     map.addListener("idle", autoSearch);
     map.addListener("idle", alignMapButtons);
+    map.addListener("idle", showLez);
     markFavs(); // saved favourites appear straight away
     syncMySpotsIntoMap(); // and your own spots
     map.addListener("click", () => setSheet(false)); // tap the map to close the mobile settings sheet
@@ -486,6 +491,41 @@ function locate() {
 $("locate").onclick = locate;
 // The "my location" button sits on the map, bottom right, like in Google Maps; it turns blue once your position is known.
 $("locBtn").onclick = locate;
+// Low emission zones (lez.geojson, built from OpenStreetMap by tools/build_lez.py): drawn as red areas from zoom 8, loaded
+// once when first needed. Spots inside stay as they are; tapping a zone says what it is.
+let lezLoaded = false, lezLoading = false;
+async function showLez() {
+  const on = $("showLez").checked && map && map.getZoom() >= 8;
+  $("lezCredit").hidden = !on || !lezLoaded;
+  if (!map) return;
+  if (on && !lezLoaded && !lezLoading) {
+    lezLoading = true;
+    try {
+      const gj = await fetch("lez.geojson").then((r) => r.json());
+      map.data.addGeoJson(gj);
+      map.data.addListener("click", (e) => lezCard(e.feature));
+      lezLoaded = true;
+    } catch (e) { console.warn("Low emission zones unavailable:", e.message); }
+    lezLoading = false;
+  }
+  map.data.setStyle({ visible: on, fillColor: "#e03131", fillOpacity: 0.08, strokeColor: "#e03131", strokeOpacity: 0.75, strokeWeight: 1.5, clickable: true, zIndex: 0 });
+  $("lezCredit").hidden = !on || !lezLoaded;
+}
+function lezCard(f) {
+  detailSeq++;
+  const box = $("detail");
+  const close = el("button", "×", "close"); close.onclick = () => { box.hidden = true; };
+  const name = f.getProperty("name") || "Low emission zone";
+  box.replaceChildren(close, el("h2", "🚫 " + name), el("div", "Low emission zone", "meta"),
+    el("p", "Entry rules differ by city (sticker, Euro emission class, registration, times). Check them for your vehicle before driving in. Places inside the zone are still shown."));
+  const site = safeUrl(f.getProperty("website") || f.getProperty("url"));
+  if (site) { const a = el("a", "Official info: " + siteName(site) + " ↗"); a.href = site; a.target = "_blank"; a.rel = "noopener noreferrer"; const p = el("p"); p.append(a); box.append(p); }
+  const osm = el("a", "Zone on OpenStreetMap ↗"); osm.href = "https://www.openstreetmap.org/" + f.getProperty("osm"); osm.target = "_blank"; osm.rel = "noopener";
+  const p = el("p"); p.append(osm); box.append(p);
+  box.append(el("div", "Zone outline © OpenStreetMap contributors (ODbL)", "meta"));
+  box.hidden = false;
+}
+$("showLez").addEventListener("change", showLez);
 // Stack the location and + buttons at the bottom right with equal gaps, just above Google's copyright line (its height
 // varies by screen, so it is measured).
 function alignMapButtons() {
