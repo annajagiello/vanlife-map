@@ -1358,6 +1358,11 @@ function render() {
   const keepIds = new Set(shown.map((s) => s.id));
   markers.forEach((m, id) => { if (!keepIds.has(id)) { m.map = null; markers.delete(id); } });
   for (const s of shown) {
+    const old = markers.get(s.id);
+    if (old && s.source === "user") { // your own spot may have been moved, renamed or given another type: rebuild its pin then
+      const p = old.position, lat = typeof p.lat === "function" ? p.lat() : p.lat, lng = typeof p.lng === "function" ? p.lng() : p.lng;
+      if (lat !== s.lat || lng !== s.lng || old.title !== s.name || old.content.dataset.glyph !== (KINDS[s.kind]?.glyph || "")) { old.map = null; markers.delete(s.id); }
+    }
     if (!markers.has(s.id)) {
       const m = new AdvancedMarkerElement({ map, position: { lat: s.lat, lng: s.lng }, title: s.name, content: pin(s.source, s.name, s.kind, s.id) });
       if (s.source === "user") m.content.classList.add("mine"); // your own spots get an orange ring
