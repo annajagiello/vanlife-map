@@ -292,7 +292,10 @@ const SEARCHES = [
   { textQuery: "motorhome stopover aire", includedType: "rv_park" },
   { textQuery: "campervan parking", includedType: "parking" },
   { textQuery: "rest area", includedType: "rest_stop" },
+  { textQuery: "public parking", includedType: "parking" }, // ordinary car parks: "campervan parking" alone misses many
 ];
+// Car parks that Google files only as a "transportation service" are recognised by their name.
+const PARKING_NAME = /\b(parking|parcheggi[oa]?|parkplatz|parkeerplaats|aparcamiento|estacionamiento|stationnement|parque de estacionamento)\b/i;
 
 const KINDS = {
   camping: { label: "Camping", glyph: "⛺", color: "#2b8a3e" },
@@ -350,6 +353,9 @@ function kindOf(p, via = []) {
   const isBusinessStrict = types.some((t) => ["car_dealer", "truck_dealer", "car_repair", "store", "storage", "supplier"].includes(t));
   if (!isBusinessStrict && !isBusiness && via.includes("campground") && (types.includes("lodging") || CAMP_NAME.test(p.displayName || ""))) {
     return { kind: "camping", inferred: true };
+  }
+  if (!isBusinessStrict && !isBusiness && PARKING_NAME.test(p.displayName || "")) { // e.g. "Public Parking" typed only as transportation_service
+    return { kind: PARKING_FOR_CAMPERS.test(p.displayName || "") ? "camperpark" : "parking", inferred: true };
   }
   return { kind: "other", inferred: false };
 }
@@ -1641,7 +1647,7 @@ async function showDetail(s) {
   (s.facts || []).forEach((f) => box.append(el("div", f, "meta")));
   const info = el("div"); // opening hours, toilet and website: filled in once the place's details arrive
   box.append(info);
-  if (s.typeName) box.append(el("div", "Google category: " + s.typeName + (s.inferred ? " (counted as camping because of its lodging tag or name)" : ""), "meta"));
+  if (s.typeName) box.append(el("div", "Google category: " + s.typeName + (s.inferred ? (s.kind === "camping" ? " (counted as camping because of its lodging tag or name)" : " (counted as parking because of its name)") : ""), "meta"));
   if (s.website) { const w = el("a", "Website: " + siteName(s.website) + " ↗", "site"); w.href = s.website; w.target = "_blank"; w.rel = "noopener noreferrer"; const wp = el("p"); wp.append(w); box.append(wp); }
   if (s.url) { const a = el("a", "Open in " + (s.source === "p4n" ? "Park4night" : s.origin === "osm" ? "OpenStreetMap" : "Google Maps")); a.href = s.url; a.target = "_blank"; a.rel = "noopener"; const p = el("p"); p.append(a); box.append(p); }
   if (s.source === "user") { // your own spot: note, and edit / move / delete
