@@ -1779,7 +1779,7 @@ async function showDetail(s) {
     const noteButton = ([k, , label], cls) => {
       const st = noteState(k), b = el("button", null, cls + (st.mine ? " on" : st.known ? " others" : ""));
       b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + NOTE_ICONS[k] + "</svg>";
-      b.append(el("span", (NOTE_SHORT[k] || label) + (st.count ? " · " + st.count : "")));
+      b.append(el("span", (NOTE_SHORT[k] || label) + (st.count > 1 ? " · " + st.count : ""))); // a number only when several people agree
       if (st.google) b.append(googleMark()); // where the information comes from, as a small badge
       b.title = label + (st.count ? ", noted by " + st.count : "") + (st.google ? ", listed by Google" : "");
       b.setAttribute("aria-pressed", st.mine);
