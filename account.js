@@ -5,6 +5,8 @@
 
 export const CLIENT_ID = "988770051891-dr9ava1do6jdn13j4tfeodltpj46dst0.apps.googleusercontent.com";
 const SESSION_DAYS = 180;
+const SPOT_KINDS = ["parking", "camperpark", "rv", "camping", "reststop", "toilet", "water", "dump", "laundry", "supermarket", "mine"];
+const NOTE_KEYS = ["shower", "toilet", "bins", "water", "greywater", "narrow", "hairpins", "unpaved", "limit"];
 const MAX_DOC = 300 * 1024; // bytes of saved places per user
 const ALLOWED_ORIGINS = ["https://vanlife-map.annajagiello.workers.dev", "http://localhost:8000", "http://localhost"];
 
@@ -15,6 +17,10 @@ async function ensureTables(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS users (sub TEXT PRIMARY KEY, created INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS sessions (token_hash TEXT PRIMARY KEY, sub TEXT NOT NULL, expires INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS docs (sub TEXT PRIMARY KEY, doc TEXT NOT NULL, updated INTEGER NOT NULL)"),
+    // Shared with all users: spots people added, and their notes (shower, water, access…) on any place, one row per person.
+    db.prepare("CREATE TABLE IF NOT EXISTS shared_spots (id TEXT PRIMARY KEY, sub TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, note TEXT, lat REAL NOT NULL, lng REAL NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS shared_spots_pos ON shared_spots (lat, lng)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS shared_notes (place TEXT NOT NULL, sub TEXT NOT NULL, key TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (place, sub, key))"),
   ]);
   tablesReady = true;
 }
@@ -83,8 +89,58 @@ export async function handleAccount(request, env, path) {
     return json(request, { session: token, name: claims.given_name || claims.name || "" });
   }
 
+  // Reading shared spots and note counts needs no account.
+  if (path === "/api/community/spots" && request.method === "GET") {
+    const q = new URL(request.url).searchParams, [s0, w0, n0, e0] = ["s", "w", "n", "e"].map((k) => Number(q.get(k)));
+    if (![s0, w0, n0, e0].every(Number.isFinite) || n0 - s0 > 3 || e0 - w0 > 3) return json(request, { error: "area too large" }, 400);
+    const me = await sessionSub(request, db);
+    const { results } = await db.prepare("SELECT id, kind, name, note, lat, lng, updated, sub FROM shared_spots WHERE lat BETWEEN ? AND ? AND lng BETWEEN ? AND ? LIMIT 1000").bind(s0, n0, w0, e0).all();
+    return json(request, { spots: results.map(({ sub: owner, ...r }) => ({ ...r, mine: owner === me })) });
+  }
+  if (path === "/api/community/notes" && request.method === "POST") {
+    const { ids } = await request.json().catch(() => ({}));
+    if (!Array.isArray(ids) || !ids.length) return json(request, { notes: {} });
+    const list = ids.filter((x) => typeof x === "string" && x.length <= 200).slice(0, 300);
+    const { results } = await db.prepare("SELECT place, key, COUNT(*) AS n FROM shared_notes WHERE place IN (" + list.map(() => "?").join(",") + ") GROUP BY place, key").bind(...list).all();
+    const notes = {};
+    for (const r of results) (notes[r.place] ||= {})[r.key] = r.n;
+    return json(request, { notes });
+  }
+
   const sub = await sessionSub(request, db);
   if (!sub) return json(request, { error: "not signed in" }, 401);
+
+  if (path === "/api/community/spot" && request.method === "PUT") {
+    const b = await request.json().catch(() => ({}));
+    const id = String(b.id || ""), lat = Number(b.lat), lng = Number(b.lng);
+    if (!/^u:[\w-]{8,60}$/.test(id) || !SPOT_KINDS.includes(b.kind) || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return json(request, { error: "bad spot" }, 400);
+    const name = String(b.name || "").slice(0, 80) || "Spot", note = String(b.note || "").slice(0, 500);
+    const old = await db.prepare("SELECT sub FROM shared_spots WHERE id = ?").bind(id).first();
+    if (old && old.sub !== sub) return json(request, { error: "only the person who added a spot can change it" }, 403);
+    if (!old) {
+      const { n } = await db.prepare("SELECT COUNT(*) AS n FROM shared_spots WHERE sub = ? AND created > ?").bind(sub, Date.now() - 864e5).first();
+      if (n >= 50) return json(request, { error: "daily limit of 50 new spots reached" }, 429);
+    }
+    await db.prepare("INSERT INTO shared_spots (id, sub, kind, name, note, lat, lng, created, updated) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET kind = excluded.kind, name = excluded.name, note = excluded.note, lat = excluded.lat, lng = excluded.lng, updated = excluded.updated")
+      .bind(id, sub, b.kind, name, note, lat, lng, Date.now(), Date.now()).run();
+    return json(request, { ok: true });
+  }
+  if (path === "/api/community/spot" && request.method === "DELETE") {
+    const id = new URL(request.url).searchParams.get("id") || "";
+    await db.prepare("DELETE FROM shared_spots WHERE id = ? AND sub = ?").bind(id, sub).run();
+    return json(request, { ok: true });
+  }
+  if (path === "/api/community/note" && request.method === "PUT") {
+    const b = await request.json().catch(() => ({}));
+    const place = String(b.place || "");
+    if (!place || place.length > 200 || !NOTE_KEYS.includes(b.key)) return json(request, { error: "bad note" }, 400);
+    if (b.on) {
+      const { n } = await db.prepare("SELECT COUNT(*) AS n FROM shared_notes WHERE sub = ? AND at > ?").bind(sub, Date.now() - 864e5).first();
+      if (n >= 300) return json(request, { error: "daily limit of 300 notes reached" }, 429);
+      await db.prepare("INSERT OR REPLACE INTO shared_notes (place, sub, key, at) VALUES (?, ?, ?, ?)").bind(place, sub, b.key, Date.now()).run();
+    } else await db.prepare("DELETE FROM shared_notes WHERE place = ? AND sub = ? AND key = ?").bind(place, sub, b.key).run();
+    return json(request, { ok: true });
+  }
 
   if (path === "/api/data" && request.method === "GET") {
     const row = await db.prepare("SELECT doc, updated FROM docs WHERE sub = ?").bind(sub).first();
@@ -108,6 +164,8 @@ export async function handleAccount(request, env, path) {
   if (path === "/api/account" && request.method === "DELETE") {
     await db.batch([
       db.prepare("DELETE FROM docs WHERE sub = ?").bind(sub),
+      db.prepare("DELETE FROM shared_spots WHERE sub = ?").bind(sub), // deleting the account removes what you shared too
+      db.prepare("DELETE FROM shared_notes WHERE sub = ?").bind(sub),
       db.prepare("DELETE FROM sessions WHERE sub = ?").bind(sub),
       db.prepare("DELETE FROM users WHERE sub = ?").bind(sub),
     ]);
