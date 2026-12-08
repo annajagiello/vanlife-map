@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#2f6b4f">
+<meta name="theme-color" content="#0f766e">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Vanlife Map">
 <link rel="manifest" href="manifest.webmanifest">
@@ -13,10 +13,10 @@
 <style>
   :root {
     --bg: #fafaf7; --panel: #ffffff; --text: #1d2420; --muted: #66706a; --line: #dfe3dc;
-    --google: #1a73e8; --p4n: #d9480f; --accent: #2f6b4f;
+    --google: #1a73e8; --p4n: #d9480f; --accent: #0f766e;
   }
   @media (prefers-color-scheme: dark) {
-    :root { --bg: #141815; --panel: #1c211e; --text: #e8ece8; --muted: #9aa49d; --line: #2c342f; --accent: #6bbf93; }
+    :root { --bg: #141815; --panel: #1c211e; --text: #e8ece8; --muted: #9aa49d; --line: #2c342f; --accent: #1a9488; }
   }
   * { box-sizing: border-box; }
   body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: grid; grid-template-columns: 360px 1fr; }
@@ -190,8 +190,8 @@
   }
 
   /* ---- Floating design: full-screen map, floating controls, bottom sheets. Panels are solid, for reading in daylight. ---- */
-  :root { --accent: #1f5c43; --soft: #eef2ee; --float: 0 4px 16px rgba(20,30,25,.18); }
-  @media (prefers-color-scheme: dark) { :root { --accent: #6bbf93; --soft: #28302b; --float: 0 4px 18px rgba(0,0,0,.5); } }
+  :root { --accent: #0f766e; --soft: #eef2ee; --float: 0 4px 16px rgba(20,30,25,.18); }
+  @media (prefers-color-scheme: dark) { :root { --accent: #1a9488; --soft: #28302b; --float: 0 4px 18px rgba(0,0,0,.5); } }
   button { border-radius: 20px; background: var(--soft); border-color: transparent; font-weight: 600; }
   button.primary { background: var(--accent); }
   input[type=text], input[type=password], input[type=number] { border-radius: 12px; }
