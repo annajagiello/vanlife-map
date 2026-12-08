@@ -229,7 +229,8 @@
   #detail .ntag.on { background: var(--accent); color: #fff; }
   #detail .ntag.warn { border-color: #e8590c; }
   #detail .ntag.warn.on { background: #e8590c; color: #fff; }
-  #detail .nnone { padding: 4px 10px; font-size: 12px; border-radius: 20px; border: 1.5px dashed var(--line); color: var(--muted); }
+  #detail .gmark { display: inline-grid; place-items: center; flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--google); color: #fff; font: 700 9px/1 system-ui, sans-serif; font-style: normal; }
+  #detail .nnone { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; font-size: 12px; border-radius: 20px; border: 1.5px dashed var(--line); color: var(--muted); }
   #detail .ngrid { display: grid; gap: 6px; margin-bottom: 8px; }
   #detail .ngrid.has { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   #detail .ngrid.warn { grid-template-columns: 1fr 1fr; margin-top: 4px; }
@@ -1765,6 +1766,7 @@ async function showDetail(s) {
     }
     markFavs();
   };
+  const googleMark = () => { const g = el("i", "G", "gmark"); g.title = "According to Google"; g.setAttribute("aria-label", "according to Google"); return g; };
   let editingNotes = false;
   const paintNotes = () => {
     const known = [...AMENITIES, ...ACCESS].filter(([k]) => noteState(k).known);
@@ -1777,7 +1779,8 @@ async function showDetail(s) {
     const noteButton = ([k, , label], cls) => {
       const st = noteState(k), b = el("button", null, cls + (st.mine ? " on" : st.known ? " others" : ""));
       b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + NOTE_ICONS[k] + "</svg>";
-      b.append(el("span", (NOTE_SHORT[k] || label) + (st.count ? " · " + st.count : "") + (st.google ? " · Google" : "")));
+      b.append(el("span", (NOTE_SHORT[k] || label) + (st.count ? " · " + st.count : "")));
+      if (st.google) b.append(googleMark()); // where the information comes from, as a small badge
       b.title = label + (st.count ? ", noted by " + st.count : "") + (st.google ? ", listed by Google" : "");
       b.setAttribute("aria-pressed", st.mine);
       return b;
@@ -1786,7 +1789,7 @@ async function showDetail(s) {
       if (!known.length && !noToilet) return;
       const tags = el("div", null, "ntags");
       for (const item of known) { const t = noteButton(item, ACCESS.includes(item) ? "ntag warn" : "ntag"); t.disabled = true; tags.append(t); }
-      if (noToilet) tags.append(el("span", "No toilet · Google", "nnone"));
+      if (noToilet) { const n = el("span", "No toilet", "nnone"); n.append(googleMark()); tags.append(n); }
       notes.append(tags);
       return;
     }
