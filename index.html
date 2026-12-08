@@ -1521,6 +1521,9 @@ const saveFacilities = () => { store.set("facilities", JSON.stringify(Object.fro
 const MY_KINDS = [["parking", "Parking"], ["camperpark", "Camper parking"], ["rv", "Aire / motorhome stop"], ["camping", "Campsite"], ["reststop", "Rest stop"], ["toilet", "Toilet"], ["water", "Water point"], ["dump", "Grey water disposal"], ["laundry", "Laundromat"], ["supermarket", "Supermarket"], ["mine", "Other"]];
 const mySpots = new Map((() => { try { return Object.entries(JSON.parse(store.get("my_spots") || "{}")); } catch { return []; } })());
 const saveMySpots = () => { store.set("my_spots", JSON.stringify(Object.fromEntries(mySpots))); markChanged(); };
+// Spots you deleted: never brought back from the server (restore below), and their removal there is retried until it works.
+const deletedMine = new Set((() => { try { return JSON.parse(store.get("deleted_spots") || "[]"); } catch { return []; } })());
+const saveDeleted = () => store.set("deleted_spots", JSON.stringify([...deletedMine].slice(-500)));
 function syncMySpotsIntoMap() {
   spots = spots.filter((x) => x.source !== "user" && !(x.source === "community" && mySpots.has(x.id))).concat([...mySpots.values()]);
   if (map) render();
@@ -1692,8 +1695,9 @@ async function showDetail(s) {
     let armed = false;
     del.onclick = () => {
       if (!armed) { armed = true; del.textContent = "Tap again to delete"; setTimeout(() => { armed = false; del.textContent = "Delete"; }, 4000); return; }
+      deletedMine.add(s.id); saveDeleted();
       mySpots.delete(s.id); saveMySpots(); box.hidden = true; syncMySpotsIntoMap();
-      if (session && s.shared) unshareSpot(s);
+      if (session) unshareSpot(s); // also when it may have been shared from another device
     };
     row.append(edit, move, del);
     box.append(row);
@@ -1806,7 +1810,7 @@ SETTING_BOXES.forEach((id) => $(id).addEventListener("change", saveSettings));
 // Rule for two devices: whichever copy was changed last wins; the very first sign-in merges this device into the account.
 const API_BASE = location.hostname === "localhost" ? "https://vanlife-map.annajagiello.workers.dev" : "";
 const GOOGLE_CLIENT_ID = "988770051891-dr9ava1do6jdn13j4tfeodltpj46dst0.apps.googleusercontent.com";
-const localDoc = () => ({ favs: Object.fromEntries(favs), visited: Object.fromEntries(visited), hidden: [...hiddenPois], facilities: Object.fromEntries(facilities), mine: Object.fromEntries(mySpots), settings: JSON.parse(store.get(SETTINGS_KEY) || "{}") });
+const localDoc = () => ({ favs: Object.fromEntries(favs), visited: Object.fromEntries(visited), hidden: [...hiddenPois], facilities: Object.fromEntries(facilities), mine: Object.fromEntries(mySpots), deleted: [...deletedMine], settings: JSON.parse(store.get(SETTINGS_KEY) || "{}") });
 async function api(path, opts = {}) {
   const r = await fetch(API_BASE + path, { ...opts, headers: { "Content-Type": "application/json", ...(session ? { Authorization: "Bearer " + session } : {}) } });
   if (r.status === 401 && session && path !== "/api/login") signedOut(); // session expired or account deleted elsewhere
@@ -1831,7 +1835,10 @@ function applyDoc(doc, merge) {
       if (doc.facilities) facilities.clear();
       if (doc.mine) mySpots.clear();
     }
-    for (const [k, v] of Object.entries(doc.mine || {})) if (!merge || !mySpots.has(k)) mySpots.set(k, v);
+    (doc.deleted || []).forEach((id) => deletedMine.add(id)); // deletions made on other devices
+    saveDeleted();
+    for (const [k, v] of Object.entries(doc.mine || {})) if ((!merge || !mySpots.has(k)) && !deletedMine.has(k)) mySpots.set(k, v);
+    deletedMine.forEach((id) => mySpots.delete(id));
     for (const [k, v] of Object.entries(doc.facilities || {})) facilities.set(k, { ...(facilities.get(k) || {}), ...v }); // merging keeps notes from both
     for (const [k, v] of Object.entries(doc.favs || {})) if (!favs.has(k)) favs.set(k, v);
     for (const [k, v] of Object.entries(doc.visited || {})) { const cur = visited.get(k); if (!cur || (v.at && v.at < cur.at)) visited.set(k, v); } // keep the first visit date
@@ -1860,6 +1867,7 @@ async function restoreMine() {
   let restored = 0;
   for (const x of (await r.json()).spots) {
     if (mySpots.has(x.id)) continue;
+    if (deletedMine.has(x.id)) { unshareSpot(x); continue; } // deleted on this device: finish removing it on the server
     const { updated, ...rest } = x;
     mySpots.set(x.id, { ...rest, source: "user", shared: true, at: updated }); restored++;
   }
@@ -1929,6 +1937,7 @@ async function loadCommunity(bounds) {
     let restored = 0;
     for (const x of (await r.json()).spots) {
       if (mySpots.has(x.id)) continue;
+      if (deletedMine.has(x.id)) { if (x.mine && session) unshareSpot(x); continue; } // you deleted it: finish removing it
       if (x.mine) { // one of your own shared spots that this device lost: take it back as yours
         const { mine, updated, ...rest } = x;
         mySpots.set(x.id, { ...rest, source: "user", shared: true, at: updated }); restored++;
@@ -1963,7 +1972,10 @@ async function shareSpot(sp) {
   const r = await api("/api/community/spot", { method: "PUT", body: JSON.stringify({ id: sp.id, kind: sp.kind, name: sp.name, note: sp.note, lat: sp.lat, lng: sp.lng }) }).catch(() => null);
   if (r && !r.ok) toast("Could not share the spot: " + ((await r.json().catch(() => ({}))).error || "HTTP " + r.status));
 }
-async function unshareSpot(sp) { await api("/api/community/spot?id=" + encodeURIComponent(sp.id), { method: "DELETE" }).catch(() => null); }
+async function unshareSpot(sp) {
+  const r = await api("/api/community/spot?id=" + encodeURIComponent(sp.id), { method: "DELETE" }).catch(() => null);
+  if (!r || !r.ok) toast("Could not remove the spot from the shared list yet; it will be retried.");
+}
 async function shareNote(place, key, on) {
   const r = await api("/api/community/note", { method: "PUT", body: JSON.stringify({ place, key, on }) }).catch(() => null);
   if (r && !r.ok) toast("Could not share the note: " + ((await r.json().catch(() => ({}))).error || "HTTP " + r.status));
