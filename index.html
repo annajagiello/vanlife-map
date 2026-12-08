@@ -1822,7 +1822,15 @@ async function pushDoc() {
 function applyDoc(doc, merge) {
   applyingDoc = true;
   try {
-    if (!merge) { favs.clear(); visited.clear(); hiddenPois.clear(); facilities.clear(); mySpots.clear(); }
+    // Replace a list only when the account copy actually has it: a copy saved by an older version of the app (without
+    // "mine" or "facilities") must not wipe what this device has.
+    if (!merge) {
+      if (doc.favs) favs.clear();
+      if (doc.visited) visited.clear();
+      if (doc.hidden) hiddenPois.clear();
+      if (doc.facilities) facilities.clear();
+      if (doc.mine) mySpots.clear();
+    }
     for (const [k, v] of Object.entries(doc.mine || {})) if (!merge || !mySpots.has(k)) mySpots.set(k, v);
     for (const [k, v] of Object.entries(doc.facilities || {})) facilities.set(k, { ...(facilities.get(k) || {}), ...v }); // merging keeps notes from both
     for (const [k, v] of Object.entries(doc.favs || {})) if (!favs.has(k)) favs.set(k, v);
@@ -1842,7 +1850,20 @@ async function syncAccount(firstLogin) {
   else if (doc && updated > localUpdated) { applyDoc(doc, false); store.set("local_updated", String(updated)); store.set("synced_at", String(updated)); }
   else if (localUpdated > updated) await pushDoc();
   paintAcct();
+  await restoreMine();
   publishExisting();
+}
+// Your shared spots are also kept on the server: any that are missing on this device come back from there.
+async function restoreMine() {
+  const r = await api("/api/community/mine").catch(() => null);
+  if (!r || !r.ok) return;
+  let restored = 0;
+  for (const x of (await r.json()).spots) {
+    if (mySpots.has(x.id)) continue;
+    const { updated, ...rest } = x;
+    mySpots.set(x.id, { ...rest, source: "user", shared: true, at: updated }); restored++;
+  }
+  if (restored) { saveMySpots(); if (map) syncMySpotsIntoMap(); toast(restored + (restored === 1 ? " of your spots was" : " of your spots were") + " restored from your account"); }
 }
 function onGoogleCredential(resp) {
   api("/api/login", { method: "POST", body: JSON.stringify({ credential: resp.credential }) })
@@ -1905,7 +1926,17 @@ async function loadCommunity(bounds) {
   try {
     const r = await fetch(API_BASE + "/api/community/spots?s=" + b.south + "&w=" + b.west + "&n=" + b.north + "&e=" + b.east, { headers: session ? { Authorization: "Bearer " + session } : {} });
     if (!r.ok) return;
-    for (const x of (await r.json()).spots) if (!mySpots.has(x.id)) communitySpots.set(x.id, { ...x, source: "community" });
+    let restored = 0;
+    for (const x of (await r.json()).spots) {
+      if (mySpots.has(x.id)) continue;
+      if (x.mine) { // one of your own shared spots that this device lost: take it back as yours
+        const { mine, updated, ...rest } = x;
+        mySpots.set(x.id, { ...rest, source: "user", shared: true, at: updated }); restored++;
+        continue;
+      }
+      communitySpots.set(x.id, { ...x, source: "community" });
+    }
+    if (restored) { saveMySpots(); syncMySpotsIntoMap(); }
     spots = spots.filter((x) => x.source !== "community").concat([...communitySpots.values()].filter((x) => !mySpots.has(x.id)));
     render();
   } catch (e) { console.warn("Shared spots unavailable:", e.message); }
