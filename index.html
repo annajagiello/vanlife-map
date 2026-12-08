@@ -189,11 +189,79 @@
     #more .row { flex-wrap: wrap; }
     #more .row:first-of-type { margin-top: 0 !important; }
     #more .chk { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; }
-    #more .p4n-row { display: none; }
     /* Weather options: label on its own line, buttons wrap (no sideways scrolling) */
     #more #wxopts .row { flex-direction: column; align-items: flex-start; flex-wrap: wrap; gap: 4px; }
     #more #days, #more #hl { flex-wrap: wrap; gap: 6px; }
     #more #days button, #more #hl button { padding: 5px 10px; }
+  }
+
+  /* ---- Floating design: full-screen map, floating controls, bottom sheets. Panels are solid, for reading in daylight. ---- */
+  :root { --accent: #1f5c43; --soft: #eef2ee; --float: 0 4px 16px rgba(20,30,25,.18); }
+  @media (prefers-color-scheme: dark) { :root { --accent: #6bbf93; --soft: #28302b; --float: 0 4px 18px rgba(0,0,0,.5); } }
+  button { border-radius: 20px; background: var(--soft); border-color: transparent; font-weight: 600; }
+  button.primary { background: var(--accent); }
+  input[type=text], input[type=password], input[type=number] { border-radius: 12px; }
+  .pin { border: 2px solid #fff; box-shadow: 0 3px 8px rgba(0,0,0,.3); }
+  .pin > svg { position: absolute; inset: 0; margin: auto; width: 15px; height: 15px; fill: none; stroke: #fff; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+  .pin.sel { border: 3px solid #fff; box-shadow: 0 0 0 7px rgba(255,212,59,.75), 0 4px 10px rgba(0,0,0,.4); }
+  .pin.sel > svg { width: 21px; height: 21px; }
+  .pin.ztlsign { border: 0; box-shadow: none; }
+  #detail { border: 0; border-radius: 22px; box-shadow: var(--float); padding: 18px 16px 16px; }
+  #detail h2 { font-size: 18px; line-height: 1.25; }
+  #detail .top { margin-right: 108px; align-items: flex-start; }
+  #detail .close, #detail .favbtn, #detail .visbtn { border-radius: 50%; width: 34px; height: 34px; top: 12px; }
+  #detail .close { right: 10px; } #detail .favbtn { right: 48px; } #detail .visbtn { right: 86px; }
+  #detail .acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+  #detail .act { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 6px 12px; border-radius: 16px; background: var(--soft); color: var(--text); font-weight: 600; font-size: 12px; text-decoration: none; white-space: nowrap; }
+  #detail .act.pri { background: var(--accent); color: #fff; }
+  #detail .act svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+  #wxbox { border: 0; border-radius: 16px; background: var(--soft); padding: 10px 12px; }
+  #wxbox .now { font-size: 22px; }
+  #wxstrip button { background: transparent; border-radius: 12px; }
+  #detail .rev { border-color: var(--line); }
+  #locBtn, #addBtn, #layersBtn { width: 46px; height: 46px; border-radius: 50%; box-shadow: var(--float); background: var(--panel); }
+  #addBtn { line-height: 46px; }
+  #layersBtn { display: none; position: absolute; right: 10px; z-index: 6; padding: 0; place-items: center; color: var(--text); }
+  #layersBtn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+  #layersBtn.on { background: var(--accent); color: #fff; }
+  #chips { display: none; }
+  #wxbar, #legend { border: 0; box-shadow: var(--float); border-radius: 16px; }
+  #gotoBtn svg, #moreBtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; display: block; }
+  @media (max-width: 760px) {
+    body { grid-template-rows: minmax(0, 1fr); }
+    aside, body.nopanel aside { display: block; position: fixed; left: 0; right: 0; top: 0; z-index: 20; background: transparent; border: 0; padding: calc(10px + env(safe-area-inset-top)) 10px 0; pointer-events: none; }
+    body.nopanel aside .controls > *:not(#tools), body.nopanel #tools > .row:first-child, body.nopanel #chips, body.nopanel #status { display: none; }
+    .controls { padding: 0; border: 0; gap: 8px; touch-action: none; }
+    .controls > * { pointer-events: auto; }
+    .grab { display: none; }
+    #tools { pointer-events: none; }
+    #tools > * { pointer-events: auto; }
+    #tools > .row:first-child { background: var(--panel); border-radius: 28px; box-shadow: var(--float); padding: 5px 6px 5px 8px; gap: 4px; }
+    #goto { border: 0; background: transparent; font-size: 16px; outline: 0; }
+    #gotoBtn, #moreBtn { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; background: transparent; flex: none; }
+    #chips { display: flex; gap: 6px; margin-top: 8px; }
+    #chips button { display: inline-flex; align-items: center; gap: 5px; padding: 7px 11px; font-size: 12px; background: var(--panel); box-shadow: var(--float); white-space: nowrap; }
+    #chips button.on { background: var(--accent); color: #fff; }
+    #chips svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+    #status { align-self: start; justify-self: start; background: var(--panel); border-radius: 14px; box-shadow: var(--float); padding: 6px 12px; min-height: 0; max-height: 5.2em; }
+    #status:empty, #status.summary { display: none; }
+    #keybox { background: var(--panel); border-radius: 18px; box-shadow: var(--float); padding: 14px !important; }
+    #fsBtn { display: none; }
+    #layersBtn { display: grid; }
+    #legend { top: calc(112px + env(safe-area-inset-top)); }
+    #wxbar { top: calc(112px + env(safe-area-inset-top)); }
+    #panelHandle { top: calc(2px + env(safe-area-inset-top)); bottom: auto; touch-action: none; }
+    #panelHandle::after { top: 8px; bottom: auto; }
+    #detail { z-index: 9; left: 0; right: 0; bottom: 0; width: 100%; max-height: 66%; border-radius: 26px 26px 0 0; padding: 22px 16px calc(16px + env(safe-area-inset-bottom)); }
+    #detail::before { content: ""; position: absolute; left: 50%; top: 7px; transform: translateX(-50%); width: 40px; height: 5px; border-radius: 3px; background: var(--line); }
+    #more.open { border-radius: 26px 26px 0 0; border: 0; box-shadow: 0 -6px 28px rgba(0,0,0,.35); padding-left: 16px; padding-right: 16px; }
+    #more .chk { grid-template-columns: 1fr; gap: 0; }
+    #more .chk label, #more #heatOn + * , #more .row > label { justify-content: space-between; flex-direction: row-reverse; padding: 6px 0; color: var(--text); }
+    #more .row > label { width: 100%; }
+    #more input[type=checkbox] { appearance: none; -webkit-appearance: none; flex: none; width: 44px; height: 26px; margin: 0; border-radius: 13px; background: var(--line); position: relative; transition: background .15s; }
+    #more input[type=checkbox]::after { content: ""; position: absolute; left: 3px; top: 3px; width: 20px; height: 20px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.35); transition: transform .15s; }
+    #more input[type=checkbox]:checked { background: var(--accent); }
+    #more input[type=checkbox]:checked::after { transform: translateX(18px); }
   }
 </style>
 </head>
@@ -209,11 +277,12 @@
     </div>
     <div id="tools" hidden>
       <div class="row">
-        <input type="text" id="goto" placeholder="Go to a place (e.g. Algarve)" style="flex:1">
-        <button id="gotoBtn">Go</button>
+        <input type="text" id="goto" placeholder="Where to?" enterkeyhint="search" style="flex:1">
+        <button id="gotoBtn" aria-label="Go" title="Go"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></button>
         <button id="locate" title="Zoom to my location" hidden>📍</button>
-        <button id="moreBtn" aria-expanded="false" aria-label="Settings" title="Settings">⚙</button>
+        <button id="moreBtn" aria-expanded="false" aria-label="Settings" title="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
       </div>
+      <div id="chips"></div>
       <div class="row" id="searchrow" style="margin-top:10px">
         <button class="primary" id="search">Search this area</button>
       </div>
@@ -247,9 +316,6 @@
       <div class="sect">Account</div>
       <div id="acct" style="display:grid; gap:6px; margin-top:4px"></div>
       <div id="keyChoice" style="display:grid; gap:4px; margin-top:8px; justify-items: start"></div>
-      <div class="row p4n-row" style="margin-top:10px">
-        <label>Park4night file <input type="file" id="p4nFile" accept=".json,application/json"></label>
-      </div>
       </div>
     </div>
     <div id="status"></div>
@@ -258,8 +324,8 @@
 </aside>
 <div id="toast" hidden></div>
 <div id="onboard" hidden></div>
-<div id="panelHandle" aria-label="Show controls: swipe up or tap"></div>
-<div id="mapwrap"><div id="map"></div><div id="lezCredit" hidden>Zones &amp; ZTL gates © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div><button id="addBtn" aria-label="Add a spot" title="Add a spot">+</button><div id="addCross" hidden>📍</div><div id="addBar" hidden></div><button id="locBtn" aria-label="Show my location" title="Show my location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.5" fill="none" stroke-width="2"/><path d="M12 1.5v3.5M12 19v3.5M1.5 12H5M19 12h3.5" stroke-width="2"/></svg></button><button id="fsBtn" aria-label="Full screen" title="Full screen">⛶</button><div id="wxbar" hidden><div id="mapDays"></div><div id="mapMode"></div></div><div id="legend" hidden></div><div id="detail" hidden></div></div>
+<div id="panelHandle" aria-label="Show controls: swipe down or tap"></div>
+<div id="mapwrap"><div id="map"></div><div id="lezCredit" hidden>Zones &amp; ZTL gates © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div><button id="layersBtn" aria-label="Heat map" title="Heat map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg></button><button id="addBtn" aria-label="Add a spot" title="Add a spot">+</button><div id="addCross" hidden>📍</div><div id="addBar" hidden></div><button id="locBtn" aria-label="Show my location" title="Show my location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.5" fill="none" stroke-width="2"/><path d="M12 1.5v3.5M12 19v3.5M1.5 12H5M19 12h3.5" stroke-width="2"/></svg></button><button id="fsBtn" aria-label="Full screen" title="Full screen">⛶</button><div id="wxbar" hidden><div id="mapDays"></div><div id="mapMode"></div></div><div id="legend" hidden></div><div id="detail" hidden></div></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
@@ -420,7 +486,7 @@ async function init() {
     // Open where you left off (browser storage only); falls back to a Europe view.
     let view = { center: { lat: 46, lng: 8 }, zoom: 5 };
     try { const v = JSON.parse(store.get("last_view")); if (Number.isFinite(v?.center?.lat) && Number.isFinite(v?.center?.lng) && Number.isFinite(v?.zoom)) view = v; } catch {}
-    map = new Map($("map"), { ...view, mapId: "DEMO_MAP_ID", streetViewControl: false, fullscreenControl: false, cameraControl: false }); // no move/zoom arrows: pinch and drag do that
+    map = new Map($("map"), { ...view, mapId: "DEMO_MAP_ID", streetViewControl: false, fullscreenControl: false, cameraControl: false, ...(matchMedia("(max-width: 760px)").matches ? { mapTypeControlOptions: { position: google.maps.ControlPosition.LEFT_BOTTOM } } : {}) }); // no move/zoom arrows: pinch and drag do that
     map.addListener("idle", thinWx);
     map.addListener("idle", () => scheduleHeat(700));
     map.addListener("maptypeid_changed", applyBlend);
@@ -584,7 +650,8 @@ function alignMapButtons() {
   const top = copy.length ? Math.min(...copy.map((r) => r.top)) : wrap.bottom - 16;
   const right = 10, locBottom = Math.round(wrap.bottom - top + GAP);
   Object.assign($("locBtn").style, { right: right + "px", bottom: locBottom + "px" });
-  Object.assign($("addBtn").style, { right: right + "px", bottom: locBottom + 40 + GAP + "px" });
+  Object.assign($("addBtn").style, { right: right + "px", bottom: locBottom + 46 + GAP + "px" });
+  Object.assign($("layersBtn").style, { right: right + "px", bottom: locBottom + (46 + GAP) * 2 + "px" });
 }
 if (window.ResizeObserver) new ResizeObserver(() => requestAnimationFrame(alignMapButtons)).observe($("mapwrap")); // the map area changes height (bar shown / hidden, rotation)
 
@@ -720,21 +787,20 @@ function showResults(results, queries, bounds) {
     return { google, hidden, closed, garages };
 }
 
-// Slot for Park4night data: a JSON array of {name, lat, lng, url?, rating?}. Not wired to any live source.
-$("p4nFile").onchange = async (ev) => {
-  const f = ev.target.files[0];
-  if (!f) return;
-  try {
-    const data = JSON.parse(await f.text());
-    const p4n = data
-      .filter((d) => Number.isFinite(d.lat) && Number.isFinite(d.lng))
-      .map((d, i) => ({ website: safeUrl(d.website), id: "p:" + i, source: "p4n", kind: KINDS[d.kind] ? d.kind : undefined, name: d.name || "Park4night spot", lat: d.lat, lng: d.lng, address: d.address || "", url: d.url, rating: d.rating, count: d.count }));
-    spots = spots.filter((s) => s.source !== "p4n").concat(p4n);
-    render();
-    setStatus(p4n.length + " Park4night spots loaded from file.");
-  } catch (e) { setStatus("Could not read file: " + e.message); }
+// One line-icon set for pins and chips (emoji look different on every phone).
+const ICONS = {
+  camping: '<path d="M12 4L3 19h18zM12 11l-4 8M12 11l4 8"/>',
+  rv: '<path d="M3 16V8a2 2 0 012-2h9l4 4 3 1v5h-2M9 16h6"/><circle cx="7" cy="16" r="2"/><circle cx="17" cy="16" r="2"/>',
+  reststop: '<path d="M5 9h11v5a5 5 0 01-5 5h-1a5 5 0 01-5-5zM16 10h1a3 3 0 010 6h-1M8 3v3M12 3v3"/>',
+  toilet: '<path d="M12 4v16"/><circle cx="7" cy="6" r="1.5"/><path d="M5 20v-5H4l1.500-5h3L10 15H9v5M15 20v-6M19 20v-6M14 10h6v4h-6z"/><circle cx="17" cy="6" r="1.5"/>',
+  laundry: '<rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="13" r="4"/><path d="M8 6.500h2"/>',
+  mall: '<path d="M6 8h12l1 12H5zM9 8a3 3 0 016 0"/>',
+  supermarket: '<path d="M3 4h2l3 11h9l3-8H7"/><circle cx="9" cy="19" r="1"/><circle cx="17" cy="19" r="1"/>',
+  water: '<path d="M12 4s6 6 6 10a6 6 0 01-12 0c0-4 6-10 6-10z"/>',
+  dump: '<path d="M12 4v10M8 10l4 4 4-4M5 19h14"/>',
+  mine: '<path d="M12 4l2.4 5 5.6.7-4.1 3.9 1 5.5L12 16.4 7.1 19l1-5.5L4 9.7 9.6 9z"/>',
 };
-
+const icon = (k) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[k] + "</svg>";
 function pin(source, name, kind, id) {
   const el = document.createElement("div");
   if (id) el.dataset.id = id;
@@ -750,6 +816,7 @@ function pin(source, name, kind, id) {
   const acc = document.createElement("span"); // hard-to-reach badge, shown by markFavs()
   acc.className = "acc"; acc.textContent = "⚠";
   el.append(lbl, vis, acc);
+  if (ICONS[kind] && kind !== "toilet") { el.dataset.glyph = ""; el.insertAdjacentHTML("afterbegin", icon(kind)); } // parking keeps "P", toilets "WC"
   return el;
 }
 
@@ -1319,7 +1386,7 @@ $("fsBtn").onclick = () => {
   if (document.fullscreenEnabled) { if (document.fullscreenElement) document.exitFullscreen(); else wrap.requestFullscreen().catch(() => wrap.classList.add("fs")); }
   else wrap.classList.toggle("fs");
 };
-// Phone: swipe the control bar down to hide it (the map gets the whole screen); swipe up on the small handle at the bottom, or tap it, to bring it back.
+// Phone: swipe the search bar up to hide it (the map gets the whole screen); swipe down on the small handle at the top, or tap it, to bring it back.
 const setPanel = (hide) => { document.body.classList.toggle("nopanel", hide); setSheet(false); saveSettings(); };
 function onVerticalSwipe(node, ignore, cb) {
   let x0 = null, y0 = null;
@@ -1333,8 +1400,8 @@ function onVerticalSwipe(node, ignore, cb) {
   node.addEventListener("touchend", (e) => { fire(e.changedTouches[0]); x0 = y0 = null; }, { passive: true });
   node.addEventListener("touchcancel", () => { x0 = y0 = null; }, { passive: true });
 }
-onVerticalSwipe(document.querySelector("aside"), "#more", (d) => { if (d === "down") setPanel(true); }); // a scrolling settings sheet doesn't count
-onVerticalSwipe($("panelHandle"), null, (d) => { if (d === "up") setPanel(false); });
+onVerticalSwipe(document.querySelector("aside"), "#more", (d) => { if (d === "up") setPanel(true); }); // a scrolling settings sheet doesn't count
+onVerticalSwipe($("panelHandle"), null, (d) => { if (d === "down") setPanel(false); });
 $("panelHandle").onclick = () => setPanel(false);
 const daysBox = $("days");
 for (let i = 0; i < 7; i++) {
@@ -1631,13 +1698,21 @@ async function showDetail(s) {
   if (origin === "osm") badge.title = "OpenStreetMap (saved before OSM was dropped)";
   const top = el("div", null, "top");
   top.append(badge, head);
-  const metaText = (rating, count, loaded) => [(KINDS[s.kind] ? KINDS[s.kind].glyph + " " + KINDS[s.kind].label : ""), rating ? "★ " + rating : (loaded ? "No rating" : ""), count ? count + " reviews" : ""].filter(Boolean).join(" · ");
+  const metaText = (rating, count, loaded) => [(KINDS[s.kind] ? KINDS[s.kind].label : ""), rating ? "★ " + rating : (loaded ? "No rating" : ""), count ? count + " reviews" : ""].filter(Boolean).join(" · ");
   const meta = el("div", metaText(s.rating, s.count, false), "meta");
   const vbtn = el("button", "✓", "visbtn");
   const paintVis = () => { const on = visited.has(s.id); vbtn.classList.toggle("on", on); vbtn.title = vbtn.ariaLabel = on ? "Visited on " + new Date(visited.get(s.id).at).toLocaleDateString() + " (tap to unmark)" : "Mark as visited"; };
   vbtn.onclick = () => { setVisited(s, !visited.has(s.id)); paintVis(); };
   paintVis();
   box.replaceChildren(close, star, vbtn, top, meta);
+  if (s.typeName) box.append(el("div", "Google category: " + s.typeName + (s.inferred ? (s.kind === "camping" ? " (counted as camping because of its lodging tag or name)" : " (counted as parking because of its name)") : ""), "meta"));
+  // Main actions. Navigate opens Google Maps directions (a plain link: no key, no cost).
+  const acts = el("div", null, "acts");
+  const act = (text, href, cls, svg) => { const a = el("a", null, "act " + cls); if (svg) a.innerHTML = svg; a.append(text); a.href = href; a.target = "_blank"; a.rel = "noopener noreferrer"; acts.append(a); return a; };
+  act("Navigate", "https://www.google.com/maps/dir/?api=1&destination=" + s.lat + "," + s.lng + (s.placeId ? "&destination_place_id=" + encodeURIComponent(s.placeId) : ""), "pri", '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 11l16-7-7 16-2-7z"/></svg>');
+  if (s.url) act(s.source === "p4n" ? "Park4night" : s.origin === "osm" ? "OpenStreetMap" : "Google Maps", s.url, "");
+  if (s.website) act("Website", s.website, "site");
+  box.append(acts);
   if (visited.has(s.id)) box.append(el("div", "✓ Visited " + new Date(visited.get(s.id).at).toLocaleDateString(), "meta"));
   // Your notes: what the place has, and how hard it is to reach. Tap to note, tap again to remove.
   const noteRow = (title, list, cls) => {
@@ -1667,7 +1742,6 @@ async function showDetail(s) {
     }
     return row;
   };
-  box.append(noteRow("Has:", AMENITIES, ""), noteRow("Access:", ACCESS, "warn"));
   curSpot = s;
   const wbox = el("div", null); wbox.id = "wxbox";
   box.append(wbox);
@@ -1676,9 +1750,7 @@ async function showDetail(s) {
   (s.facts || []).forEach((f) => box.append(el("div", f, "meta")));
   const info = el("div"); // opening hours, toilet and website: filled in once the place's details arrive
   box.append(info);
-  if (s.typeName) box.append(el("div", "Google category: " + s.typeName + (s.inferred ? (s.kind === "camping" ? " (counted as camping because of its lodging tag or name)" : " (counted as parking because of its name)") : ""), "meta"));
-  if (s.website) { const w = el("a", "Website: " + siteName(s.website) + " ↗", "site"); w.href = s.website; w.target = "_blank"; w.rel = "noopener noreferrer"; const wp = el("p"); wp.append(w); box.append(wp); }
-  if (s.url) { const a = el("a", "Open in " + (s.source === "p4n" ? "Park4night" : s.origin === "osm" ? "OpenStreetMap" : "Google Maps")); a.href = s.url; a.target = "_blank"; a.rel = "noopener"; const p = el("p"); p.append(a); box.append(p); }
+  box.append(noteRow("Has:", AMENITIES, ""), noteRow("Access:", ACCESS, "warn"));
   if (s.source === "community") { // a spot another user shared
     if (s.note) box.append(el("p", s.note));
     box.append(el("div", "👥 Shared by another user" + (s.updated ? ", updated " + new Date(s.updated).toLocaleDateString() : ""), "meta"));
@@ -1745,7 +1817,7 @@ async function showDetail(s) {
     info.append(el("div", d.open === true ? "Open now" : d.open === false ? "Closed now" : "Opening hours not listed by Google", "meta" + (d.open === false ? " closed" : "")));
     if (d.toilet === true) info.append(el("div", "🚻 Toilet available (per Google)", "meta"));
     else if (d.toilet === false) info.append(el("div", "No toilet (per Google)", "meta"));
-    if (d.website && !box.querySelector("a.site")) { const w = el("a", "Website: " + siteName(d.website) + " ↗", "site"); w.href = d.website; w.target = "_blank"; w.rel = "noopener noreferrer"; const wp = el("p"); wp.append(w); info.append(wp); }
+    if (d.website && !box.querySelector("a.site")) act("Website", d.website, "site");
     note.remove();
     box.append(el("p", d.summary || "No description from Google for this place."));
     // Google returns at most 5 reviews (most relevant); show the 2 newest of those.
@@ -1765,7 +1837,18 @@ async function showDetail(s) {
   }
 }
 
-document.querySelectorAll("#wxopts button").forEach((b) => (b.disabled = true)); // until Heat map is ticked
+document.querySelectorAll("#wxopts button").forEach((b) => (b.disabled = !$("heatOn").checked)); // until Heat map is ticked
+// Phone chips and the layers button are shortcuts for checkboxes in Settings.
+const CHIPS = [["showVan", "rv", "Van stops"], ["showCamping", "camping", "Camping"], ["showToilets", "toilet", "Toilets"], ["showSupermarkets", "supermarket", "Food"]];
+const flip = (id) => { $(id).checked = !$(id).checked; $(id).dispatchEvent(new Event("change", { bubbles: true })); };
+function paintChips() {
+  CHIPS.forEach(([id], i) => $("chips").children[i].classList.toggle("on", $(id).checked));
+  $("layersBtn").classList.toggle("on", $("heatOn").checked);
+}
+CHIPS.forEach(([id, kind, label]) => { const b = el("button", null); b.innerHTML = icon(kind); b.append(label); b.onclick = () => flip(id); $("chips").append(b); });
+$("layersBtn").onclick = () => flip("heatOn");
+document.addEventListener("change", paintChips);
+paintChips();
 try { localStorage.removeItem("osm_log"); } catch { /* storage blocked */ } // OSM tracking is gone
 // Search stats for the last 7 days (this device): searches made, Google requests they used, and searches skipped
 // because the area was already searched (see coveredNow). Shown in Settings, to judge how much the memory saves.
@@ -1801,6 +1884,7 @@ function restoreSettings() {
   if (["max", "min", "rain"].includes(st.mode)) { heatMode = st.mode; document.querySelectorAll("#hl button, #mapMode button").forEach((x) => x.classList.toggle("on", x.dataset.m === st.mode)); }
   if ($("heatOn").checked) $("heatOn").onchange(); // shows the day / mode options; the map draws the heat map once it is ready
   if (st.panelHidden) document.body.classList.add("nopanel");
+  if ($("chips").childElementCount) paintChips(); // settings can arrive later, from the account
 }
 restoreSettings();
 SETTING_BOXES.forEach((id) => $(id).addEventListener("change", saveSettings));
