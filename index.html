@@ -229,6 +229,7 @@
   #detail .ntag.on { background: var(--accent); color: #fff; }
   #detail .ntag.warn { border-color: #e8590c; }
   #detail .ntag.warn.on { background: #e8590c; color: #fff; }
+  #detail .nnone { padding: 4px 10px; font-size: 12px; border-radius: 20px; border: 1.5px dashed var(--line); color: var(--muted); }
   #detail .ngrid { display: grid; gap: 6px; margin-bottom: 8px; }
   #detail .ngrid.has { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   #detail .ngrid.warn { grid-template-columns: 1fr 1fr; margin-top: 4px; }
@@ -1750,7 +1751,8 @@ async function showDetail(s) {
   const notes = el("div", null, "notes");
   const noteState = (k) => { // mine = you noted it; count = people who noted it
     const mine = !!facilities.get(s.id)?.[k], n = communityNotes.get(s.id)?.[k] || 0, others = n - (mine && session ? 1 : 0);
-    return { mine, known: mine || others > 0, count: n || others > 0 ? Math.max(n, others + (mine ? 1 : 0)) : 0 };
+    const google = k === "toilet" && s.toilet === true; // Google lists a toilet here
+    return { mine, google, known: mine || others > 0 || google, count: n || others > 0 ? Math.max(n, others + (mine ? 1 : 0)) : 0 };
   };
   const toggleNote = (k) => {
     const f = { ...(facilities.get(s.id) || {}) }, on = !f[k];
@@ -1766,23 +1768,25 @@ async function showDetail(s) {
   let editingNotes = false;
   const paintNotes = () => {
     const known = [...AMENITIES, ...ACCESS].filter(([k]) => noteState(k).known);
+    const noToilet = s.toilet === false && !noteState("toilet").known; // Google says there is none, and nobody noted one
     const head = el("div", null, "nhead");
-    const edit = el("button", editingNotes ? "Done" : known.length ? "Edit" : "Add", "nedit");
+    const edit = el("button", editingNotes ? "Done" : known.length || noToilet ? "Edit" : "Add", "nedit");
     edit.onclick = () => { editingNotes = !editingNotes; paintNotes(); };
-    head.append(el("strong", editingNotes || known.length ? "At this spot" : "No info about facilities yet"), edit);
+    head.append(el("strong", editingNotes || known.length || noToilet ? "At this spot" : "No info about facilities yet"), edit);
     notes.replaceChildren(head);
     const noteButton = ([k, , label], cls) => {
       const st = noteState(k), b = el("button", null, cls + (st.mine ? " on" : st.known ? " others" : ""));
       b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + NOTE_ICONS[k] + "</svg>";
-      b.append(el("span", (NOTE_SHORT[k] || label) + (st.count ? " · " + st.count : "")));
-      b.title = label + (st.count ? ", noted by " + st.count : "");
+      b.append(el("span", (NOTE_SHORT[k] || label) + (st.count ? " · " + st.count : "") + (st.google ? " · Google" : "")));
+      b.title = label + (st.count ? ", noted by " + st.count : "") + (st.google ? ", listed by Google" : "");
       b.setAttribute("aria-pressed", st.mine);
       return b;
     };
     if (!editingNotes) {
-      if (!known.length) return;
+      if (!known.length && !noToilet) return;
       const tags = el("div", null, "ntags");
       for (const item of known) { const t = noteButton(item, ACCESS.includes(item) ? "ntag warn" : "ntag"); t.disabled = true; tags.append(t); }
+      if (noToilet) tags.append(el("span", "No toilet · Google", "nnone"));
       notes.append(tags);
       return;
     }
@@ -1867,8 +1871,7 @@ async function showDetail(s) {
     Object.assign(s, { rating: d.rating, count: d.count, open: d.open, toilet: d.toilet, website: s.website || d.website });
     meta.textContent = metaText(d.rating, d.count, true);
     info.append(el("div", d.open === true ? "Open now" : d.open === false ? "Closed now" : "Opening hours not listed by Google", "meta" + (d.open === false ? " closed" : "")));
-    if (d.toilet === true) info.append(el("div", "🚻 Toilet available (per Google)", "meta"));
-    else if (d.toilet === false) info.append(el("div", "No toilet (per Google)", "meta"));
+    paintNotes(); // Google's toilet answer arrived: it is part of "At this spot"
     if (d.website && !box.querySelector("a.site")) act("Website", d.website, "site");
     note.remove();
     box.append(el("p", d.summary || "No description from Google for this place."));
