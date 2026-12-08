@@ -113,12 +113,6 @@
   #onboard .dots { display: flex; gap: 6px; }
   #onboard .dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
   #onboard .dots span.on { background: var(--accent); }
-  #detail .amen { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0 4px; }
-  #detail .amen button { padding: 3px 9px; font-size: 12px; border-radius: 14px; }
-  #detail .amen button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
-  #detail .amen.warn button.on { background: #e8590c; border-color: #e8590c; }
-  #detail .amen button.others { border-color: var(--accent); color: var(--accent); } /* noted by other people, not by you */
-  #detail .amen.warn button.others { border-color: #e8590c; color: #e8590c; }
   .pin.shared:not(.sel) { box-shadow: 0 0 0 3px #1c7ed6, 0 2px 5px rgba(0,0,0,.6); } /* spots shared by other users */
   #toast { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 200; display: flex; gap: 10px; align-items: center; max-width: calc(100% - 24px); padding: 8px 12px; border-radius: 10px; background: var(--panel); color: var(--text); border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0,0,0,.45); font-size: 13px; }
   #toast[hidden] { display: none; }
@@ -225,6 +219,26 @@
   #layersBtn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
   #layersBtn.on { background: var(--accent); color: #fff; }
   #chips { display: none; }
+  #detail .notes { margin: 10px 0; }
+  #detail .nhead { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 6px; }
+  #detail .nhead strong { font-size: 13px; }
+  #detail .nedit { padding: 4px 12px; font-size: 12px; }
+  #detail .notes svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #detail .ntags { display: flex; flex-wrap: wrap; gap: 6px; }
+  #detail .ntag { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; font-size: 12px; opacity: 1; cursor: default; color: var(--text); background: transparent; border: 1.5px solid var(--accent); }
+  #detail .ntag.on { background: var(--accent); color: #fff; }
+  #detail .ntag.warn { border-color: #e8590c; }
+  #detail .ntag.warn.on { background: #e8590c; color: #fff; }
+  #detail .ngrid { display: grid; gap: 6px; margin-bottom: 8px; }
+  #detail .ngrid.has { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  #detail .ngrid.warn { grid-template-columns: 1fr 1fr; margin-top: 4px; }
+  #detail .ncell { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 4px; border-radius: 12px; font-size: 11px; line-height: 1.2; }
+  #detail .ngrid.has .ncell { flex-direction: column; gap: 4px; }
+  #detail .ngrid.warn .ncell { justify-content: flex-start; padding: 8px 10px; font-size: 12px; }
+  #detail .ncell.others { border: 1.5px solid var(--accent); }
+  #detail .ncell.on { background: var(--accent); color: #fff; }
+  #detail .ngrid.warn .ncell.others { border-color: #e8590c; }
+  #detail .ngrid.warn .ncell.on { background: #e8590c; }
   #satBtn { position: absolute; left: 10px; bottom: 48px; z-index: 6; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: var(--panel); color: var(--text); box-shadow: var(--float); }
   #satBtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; }
   #satBtn.on { background: var(--accent); color: #fff; }
@@ -1581,6 +1595,18 @@ const AMENITIES = [["shower", "🚿", "Shower"], ["toilet", "🚻", "Toilet"], [
 // Access warnings, noted the same way; any of them puts a small ⚠ on the place's pin.
 const ACCESS = [["narrow", "↔️", "Narrow road"], ["hairpins", "〰️", "Hairpins / steep"], ["unpaved", "🪨", "Unpaved track"], ["limit", "🚧", "Height or width limit"]];
 const NOTE_KEYS = [...AMENITIES, ...ACCESS].map(([k]) => k);
+const NOTE_SHORT = { greywater: "Grey water", limit: "Height / width" }; // shorter than the full label, to fit the card
+const NOTE_ICONS = {
+  shower: '<path d="M5 21V6a3 3 0 016 0M8 9h6a3 3 0 00-6 0zM9 13v1M12 13v3M15 13v1"/>',
+  toilet: '<circle cx="7" cy="5" r="1.5"/><path d="M5 20v-5H4l1.5-6h3l1.5 6H9v5M12 4v16"/><circle cx="17" cy="5" r="1.5"/><path d="M15 20v-6h-1V9h6v5h-1v6"/>',
+  bins: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>',
+  water: '<path d="M12 4s6 6 6 10a6 6 0 01-12 0c0-4 6-10 6-10z"/>',
+  greywater: '<path d="M12 3v10M8 9l4 4 4-4M4 17h16M7 21h10"/>',
+  narrow: '<path d="M4 4v16M20 4v16M7 12h10M10 9l-3 3 3 3M14 9l3 3-3 3"/>',
+  hairpins: '<path d="M6 21v-3a3 3 0 013-3h6a3 3 0 000-6H9a3 3 0 010-6h8"/>',
+  unpaved: '<path d="M3 19h18M6 15l2-3 3 3zM13 15l3-5 4 5z"/>',
+  limit: '<path d="M4 4h16M4 20h16M12 8v8M9 11l3-3 3 3M9 13l3 3 3-3"/>',
+};
 // Notes shared by all users (see "Community" further down): place id -> { key: number of people }.
 const communityNotes = new Map(), notesFetchedAt = new Map();
 const hardAccess = (id) => ACCESS.some(([k]) => facilities.get(id)?.[k] || communityNotes.get(id)?.[k]);
@@ -1719,33 +1745,55 @@ async function showDetail(s) {
   box.append(acts);
   if (visited.has(s.id)) box.append(el("div", "✓ Visited " + new Date(visited.get(s.id).at).toLocaleDateString(), "meta"));
   // Your notes: what the place has, and how hard it is to reach. Tap to note, tap again to remove.
-  const noteRow = (title, list, cls) => {
-    const row = el("div", null, "amen " + cls);
-    row.append(el("span", title, "meta"));
-    for (const [k, icon, label] of list) {
-      const b = el("button", null);
-      const paint = () => { // green / orange = you noted it; the number is how many people noted it in total
-        const on = !!facilities.get(s.id)?.[k], n = communityNotes.get(s.id)?.[k] || 0, others = n - (on && session ? 1 : 0);
-        b.textContent = icon + " " + label + (n || others > 0 ? " · " + Math.max(n, others + (on ? 1 : 0)) : "");
-        b.classList.toggle("on", on); b.classList.toggle("others", !on && others > 0);
-        b.title = (on ? "You noted: " + label + " (tap to remove)" : "Tap to note: " + label) + (n ? ". " + n + (n === 1 ? " person" : " people") + " noted it." : "");
-      };
-      b.onclick = () => {
-        const f = { ...(facilities.get(s.id) || {}) }, on = !f[k];
-        if (on) f[k] = true; else delete f[k];
-        if (NOTE_KEYS.some((x) => f[x])) facilities.set(s.id, { ...f, at: Date.now() }); else facilities.delete(s.id);
-        saveFacilities();
-        if (session) { // shared with everyone
-          const c = { ...(communityNotes.get(s.id) || {}) }; c[k] = Math.max(0, (c[k] || 0) + (on ? 1 : -1)); communityNotes.set(s.id, c);
-          shareNote(s.id, k, on);
-        }
-        paint(); markFavs();
-      };
-      paint();
-      row.append(b);
-    }
-    return row;
+  // Notes: what the place has, and how hard it is to reach. The card shows only what is known; choosing happens after
+  // "Edit", so a stray tap doesn't publish a note (signed-in users' notes are shared with everyone).
+  const notes = el("div", null, "notes");
+  const noteState = (k) => { // mine = you noted it; count = people who noted it
+    const mine = !!facilities.get(s.id)?.[k], n = communityNotes.get(s.id)?.[k] || 0, others = n - (mine && session ? 1 : 0);
+    return { mine, known: mine || others > 0, count: n || others > 0 ? Math.max(n, others + (mine ? 1 : 0)) : 0 };
   };
+  const toggleNote = (k) => {
+    const f = { ...(facilities.get(s.id) || {}) }, on = !f[k];
+    if (on) f[k] = true; else delete f[k];
+    if (NOTE_KEYS.some((x) => f[x])) facilities.set(s.id, { ...f, at: Date.now() }); else facilities.delete(s.id);
+    saveFacilities();
+    if (session) { // shared with everyone
+      const c = { ...(communityNotes.get(s.id) || {}) }; c[k] = Math.max(0, (c[k] || 0) + (on ? 1 : -1)); communityNotes.set(s.id, c);
+      shareNote(s.id, k, on);
+    }
+    markFavs();
+  };
+  let editingNotes = false;
+  const paintNotes = () => {
+    const known = [...AMENITIES, ...ACCESS].filter(([k]) => noteState(k).known);
+    const head = el("div", null, "nhead");
+    const edit = el("button", editingNotes ? "Done" : known.length ? "Edit" : "Add", "nedit");
+    edit.onclick = () => { editingNotes = !editingNotes; paintNotes(); };
+    head.append(el("strong", editingNotes || known.length ? "At this spot" : "No info about facilities yet"), edit);
+    notes.replaceChildren(head);
+    const noteButton = ([k, , label], cls) => {
+      const st = noteState(k), b = el("button", null, cls + (st.mine ? " on" : st.known ? " others" : ""));
+      b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + NOTE_ICONS[k] + "</svg>";
+      b.append(el("span", (NOTE_SHORT[k] || label) + (st.count ? " · " + st.count : "")));
+      b.title = label + (st.count ? ", noted by " + st.count : "");
+      b.setAttribute("aria-pressed", st.mine);
+      return b;
+    };
+    if (!editingNotes) {
+      if (!known.length) return;
+      const tags = el("div", null, "ntags");
+      for (const item of known) { const t = noteButton(item, ACCESS.includes(item) ? "ntag warn" : "ntag"); t.disabled = true; tags.append(t); }
+      notes.append(tags);
+      return;
+    }
+    const grid = (list, cls) => {
+      const g = el("div", null, "ngrid " + cls);
+      for (const item of list) { const b = noteButton(item, "ncell"); b.onclick = () => { toggleNote(item[0]); paintNotes(); }; g.append(b); }
+      return g;
+    };
+    notes.append(grid(AMENITIES, "has"), el("div", "Getting there", "meta"), grid(ACCESS, "warn"));
+  };
+  paintNotes();
   curSpot = s;
   const wbox = el("div", null); wbox.id = "wxbox";
   box.append(wbox);
@@ -1754,7 +1802,7 @@ async function showDetail(s) {
   (s.facts || []).forEach((f) => box.append(el("div", f, "meta")));
   const info = el("div"); // opening hours, toilet and website: filled in once the place's details arrive
   box.append(info);
-  box.append(noteRow("Has:", AMENITIES, ""), noteRow("Access:", ACCESS, "warn"));
+  box.append(notes);
   if (s.source === "community") { // a spot another user shared
     if (s.note) box.append(el("p", s.note));
     box.append(el("div", "👥 Shared by another user" + (s.updated ? ", updated " + new Date(s.updated).toLocaleDateString() : ""), "meta"));
