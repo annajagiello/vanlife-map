@@ -175,7 +175,8 @@ function sharedSection(out, el, d) {
     if (sp.note) s.append(el("div", sp.note, "muted"));
   }
   if ((d.notes || []).length) {
-    s.append(el("h2", "Places per service (shared notes)"));
+    s.append(el("h2", "What users ticked on places"));
+    s.append(el("div", "Number of places where someone ticked each service or warning.", "muted"));
     const NAMES = { shower: "Shower", toilet: "Toilet", bins: "Bins", water: "Water", greywater: "Grey water", blackwater: "Black water", power: "Electricity", laundry: "Laundry", narrow: "Narrow road", hairpins: "Hairpins / steep", unpaved: "Unpaved track", limit: "Height / width limit" };
     for (const n of d.notes) { // one number per service: how many places have it (and how many notes, only when several people agree)
       const row = el("div", null, "place");
@@ -184,7 +185,7 @@ function sharedSection(out, el, d) {
     }
   }
   if ((d.notedPlaces || []).length) {
-    s.append(el("h2", "Places with shared services and warnings"));
+    s.append(el("h2", "Which places, and what was ticked there"));
     const links = [];
     for (const p of d.notedPlaces) {
       const row = el("div", null, "place"), mine = (d.spots || []).find((x) => x.id === p.place), id = p.place.replace(/^[a-z]:/, "");
