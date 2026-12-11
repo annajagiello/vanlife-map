@@ -1602,6 +1602,15 @@ function keepPlace(s) {
   return out;
 }
 // Saved entries from before this rule, or from another device on an older version, are trimmed to the same shape.
+// Tidying is not a change the user made: it must not make this device's copy look newer than the account's (that would
+// overwrite what was saved on another device), so it saves without moving the "changed" time.
+let tidied = false; // something was trimmed or refreshed: the account copy gets it after the next sync
+function quietly(save) {
+  const was = applyingDoc;
+  applyingDoc = true;
+  try { save(); } finally { applyingDoc = was; }
+  tidied = true;
+}
 function scrubGoogle() {
   const stale = (v) => isGooglePlace(v) && (v.name !== undefined || (Number.isFinite(v.lat) && !(Date.now() - (v.coordsAt || 0) <= COORDS_MS)));
   const aged = (v) => keepPlace({ ...v, coordsAt: v.coordsAt ?? v.at ?? 0 }); // old entries: dated by when they were saved, if known
@@ -1609,32 +1618,37 @@ function scrubGoogle() {
   for (const [k, v] of favs) if (stale(v)) { favs.set(k, aged(v)); favsChanged = true; }
   for (const [k, v] of visited) if (stale(v)) { visited.set(k, { ...aged(v), at: v.at }); visitedChanged = true; }
   for (const v of facilities.values()) if (v.place && stale(v.place)) { v.place = keepPlace({ ...v.place, coordsAt: v.place.coordsAt ?? v.at ?? 0 }); notesChanged = true; }
-  if (favsChanged) saveFavs();
-  if (visitedChanged) saveVisited();
-  if (notesChanged) saveFacilities();
+  if (favsChanged || visitedChanged || notesChanged) quietly(() => { if (favsChanged) saveFavs(); if (visitedChanged) saveVisited(); if (notesChanged) saveFacilities(); });
 }
-let refreshingCoords = false;
+let refreshingCoords = false, refreshAgain = false;
+const failedRefresh = new Set(); // place IDs Google could not answer for in this session
 async function refreshCoords() { // one small request per saved Google place, at most every 30 days
-  if (!Place || refreshingCoords) return;
-  const need = [...favs.values(), ...visited.values(), ...[...facilities.values()].map((v) => v.place).filter(Boolean)].filter((f) => isGooglePlace(f) && !Number.isFinite(f.lat));
-  if (!need.length) return;
+  if (!Place) return;
+  if (refreshingCoords) { refreshAgain = true; return; } // the lists may have been replaced meanwhile (account sync): go round again
   refreshingCoords = true;
-  const byId = new Map();
-  for (const f of need) { if (!byId.has(f.placeId)) byId.set(f.placeId, []); byId.get(f.placeId).push(f); }
-  for (const [placeId, list] of byId) {
-    try {
-      const place = new Place({ id: placeId });
-      await place.fetchFields({ fields: ["location"] });
-      for (const f of list) { f.lat = place.location.lat(); f.lng = place.location.lng(); f.coordsAt = Date.now(); }
-    } catch (e) { console.warn("Could not refresh a saved place:", e.message); }
-  }
-  saveFavs(); saveVisited(); saveFacilities(); markFavs();
-  refreshingCoords = false;
+  try {
+    do {
+      refreshAgain = false;
+      const need = () => [...favs.values(), ...visited.values(), ...[...facilities.values()].map((v) => v.place).filter(Boolean)].filter((f) => isGooglePlace(f) && !Number.isFinite(f.lat));
+      const ids = [...new Set(need().map((f) => f.placeId))].filter((id) => !failedRefresh.has(id));
+      for (const placeId of ids) {
+        try {
+          const place = new Place({ id: placeId });
+          await place.fetchFields({ fields: ["location"] });
+          // the entries are looked up again here, so the answer lands on the current ones
+          for (const f of need().filter((x) => x.placeId === placeId)) { f.lat = place.location.lat(); f.lng = place.location.lng(); f.coordsAt = Date.now(); }
+          quietly(() => { saveFavs(); saveVisited(); saveFacilities(); });
+          markFavs();
+        } catch (e) { failedRefresh.add(placeId); console.warn("Could not refresh a saved place:", e.message); }
+      }
+    } while (refreshAgain);
+  } finally { refreshingCoords = false; }
 }
 const favs = new Map((() => { try { return Object.entries(JSON.parse(store.get("favourites") || "{}")); } catch { return []; } })());
 const saveFavs = () => { store.set("favourites", JSON.stringify(Object.fromEntries(favs))); markChanged(); };
 let favMarkers = [];
 document.querySelectorAll("#more .chk input").forEach((i) => i.addEventListener("change", () => markFavs())); // follow the type boxes
+
 function toggleFav(s) {
   if (favs.has(s.id)) favs.delete(s.id);
   else favs.set(s.id, keepPlace(s));
@@ -1657,7 +1671,8 @@ function checkDwell() {
   if (!best || bd > ARRIVE_R || visited.has(best.id)) return;
   openedAt = 0; // one mark per opening
   setVisited(best, true);
-  toast("Marked " + (best.name || "this place") + " as visited", () => setVisited(best, false));
+  track("mark_autoVisited"); // a count only: which place it was is not sent
+  toast("Marked " + (best.name || "this place") + " as visited", () => { setVisited(best, false); track("mark_autoUndone"); });
 }
 function watchVisits() {
   if (!navigator.geolocation) return;
@@ -2192,6 +2207,7 @@ async function syncAccount(firstLogin) {
   if (firstLogin) { if (doc) applyDoc(doc, true); store.set("local_updated", String(Date.now())); await pushDoc(); }
   else if (doc && updated > localUpdated) { applyDoc(doc, false); store.set("local_updated", String(updated)); store.set("synced_at", String(updated)); }
   else if (localUpdated > updated) await pushDoc();
+  if (tidied) { tidied = false; await pushDoc(); } // send the trimmed copy, under the same "changed" time
   paintAcct();
   await restoreMine();
   publishExisting();
