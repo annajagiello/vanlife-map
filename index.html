@@ -328,7 +328,8 @@
       <div class="sheet-head"><strong>Settings</strong><button id="moreClose">Done</button></div>
       <div class="sect">Spots</div>
       <div class="row chk">
-        <label title="Motorhome aires, camper parking, regular parking and rest stops"><input type="checkbox" id="showVan" checked> Van stops</label>
+        <label title="Motorhome aires, camper parking and rest stops"><input type="checkbox" id="showVan" checked> Van stops</label>
+        <label title="Ordinary car parks (your own and saved places always show with Van stops)"><input type="checkbox" id="showParking"> Car parks</label>
         <label title="Campsites"><input type="checkbox" id="showCamping"> Campsites</label>
         <label title="Public toilets from Google (searched only while ticked)"><input type="checkbox" id="showToilets"> Toilets</label>
         <label title="Show laundromats on the map (a Places search per view)"><input type="checkbox" id="showLaundry"> Laundromats</label>
@@ -374,7 +375,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const SETTINGS_KEY = "settings_v1", SETTING_BOXES = ["showVan", "showCamping", "showToilets", "showLaundry", "showMalls", "showSupermarkets", "heatOn", "showLez", "showZtl"];
+const SETTINGS_KEY = "settings_v1", SETTING_BOXES = ["showVan", "showParking", "showCamping", "showToilets", "showLaundry", "showMalls", "showSupermarkets", "heatOn", "showLez", "showZtl"];
 function saveSettings() {
   const st = { mode: heatMode, panelHidden: document.body.classList.contains("nopanel") };
   SETTING_BOXES.forEach((id) => (st[id] = $(id).checked));
@@ -570,7 +571,7 @@ $("showToilets").onchange = () => {
   if (!$("detail").hidden && curSpot?.source === "toilet") $("detail").hidden = true;
 };
 // Ticking a kind that wasn't searched yet needs a fresh search; unticking just hides it.
-$("showVan").onchange = $("showCamping").onchange = (e) => { render(); if (e.target.checked) $("search").click(); };
+$("showVan").onchange = $("showParking").onchange = $("showCamping").onchange = (e) => { render(); if (e.target.checked) $("search").click(); };
 
 let meMarker;
 function locate() {
@@ -717,7 +718,7 @@ $("gotoBtn").onclick = async () => {
 // also when zooming in. Google's terms allow storing only place IDs (and coordinates for 30 days), so this is not kept
 // after the app is closed.
 const COVER_MS = 24 * 60 * 60 * 1000, covered = [];
-const activeLayers = () => ["showVan", "showCamping", "showToilets", "showLaundry", "showMalls", "showSupermarkets"].filter((id) => $(id).checked);
+const activeLayers = () => ["showVan", "showParking", "showCamping", "showToilets", "showLaundry", "showMalls", "showSupermarkets"].filter((id) => $(id).checked);
 function coveredNow(b, z) {
   const need = activeLayers(), ne = b.getNorthEast(), sw = b.getSouthWest();
   return covered.some((e) => Date.now() - e.at < COVER_MS && e.b.contains(ne) && e.b.contains(sw)
@@ -748,7 +749,7 @@ function autoSearch() {
 }
 
 $("search").onclick = async () => {
-  const queries = SEARCHES.filter((q) => (q.includedType === "campground" ? $("showCamping").checked : $("showVan").checked)); // only search the kinds that are ticked
+  const queries = SEARCHES.filter((q) => (q.includedType === "campground" ? $("showCamping") : q.textQuery === "public parking" ? $("showParking") : $("showVan")).checked); // only search the kinds that are ticked
   const bounds = map.getBounds();
   if (!bounds) return;
   lastSearch = { bounds, zoom: map.getZoom() };
@@ -837,6 +838,7 @@ function showResults(results, queries, bounds) {
 
 // One line-icon set for pins and chips (emoji look different on every phone).
 const ICONS = {
+  carpark: '<path d="M8 20V4h5a5 5 0 010 10H8"/>',
   lez: '<path d="M5 19c0-9 5-14 14-14 0 9-5 14-14 14zM5 19l7-7"/>',
   ztl: '<circle cx="12" cy="12" r="8"/><path d="M8 12h8"/>',
   camping: '<path d="M12 4L3 19h18zM12 11l-4 8M12 11l4 8"/>',
@@ -1482,8 +1484,11 @@ function render() {
   spots.sort((a, b) => (order.indexOf(a.kind) - order.indexOf(b.kind)) || ((b.rating ?? 0) - (a.rating ?? 0)));
   const showCamping = $("showCamping").checked, showVan = $("showVan").checked;
   const VAN = ["rv", "camperpark", "parking", "reststop"];
+  const showParking = $("showParking").checked;
+  // Ordinary car parks found by Google have their own switch; a parking spot someone added still counts as a van stop.
+  const carPark = (s) => s.kind === "parking" && s.source !== "user" && s.source !== "community";
   const laundryOn = $("showLaundry").checked;
-  const shown = spots.filter((s) => (!(s.kind === "camping" ? !showCamping : VAN.includes(s.kind) && !showVan) || (laundryOn && hasLaundry(s.id))) && !hiddenPois.has(s.id)); // toilet info is loaded per card now, so there is no "only with toilet" filter
+  const shown = spots.filter((s) => (!(s.kind === "camping" ? !showCamping : carPark(s) ? !showParking : VAN.includes(s.kind) && !showVan) || (laundryOn && hasLaundry(s.id))) && !hiddenPois.has(s.id)); // toilet info is loaded per card now, so there is no "only with toilet" filter
   if (!shown.some((s) => !$("detail").hidden && $("detail").querySelector("h2")?.textContent === s.name)) $("detail").hidden = true;
   const keepIds = new Set(shown.map((s) => s.id));
   markers.forEach((m, id) => { if (!keepIds.has(id)) { m.map = null; markers.delete(id); } });
@@ -2048,7 +2053,7 @@ async function showDetail(s) {
 
 document.querySelectorAll("#wxopts button").forEach((b) => (b.disabled = !$("heatOn").checked)); // until Heat map is ticked
 // Phone chips and the layers button are shortcuts for checkboxes in Settings.
-const CHIPS = [["showVan", "rv", "Van stops"], ["showCamping", "camping", "Camping"], ["showToilets", "toilet", "Toilets"], ["showSupermarkets", "supermarket", "Food"], ["showLaundry", "laundry", "Laundry"], ["showMalls", "mall", "Malls"], ["showLez", "lez", "Low emission"], ["showZtl", "ztl", "ZTL gates"]];
+const CHIPS = [["showVan", "rv", "Van stops"], ["showParking", "carpark", "Car parks"], ["showCamping", "camping", "Camping"], ["showToilets", "toilet", "Toilets"], ["showSupermarkets", "supermarket", "Food"], ["showLaundry", "laundry", "Laundry"], ["showMalls", "mall", "Malls"], ["showLez", "lez", "Low emission"], ["showZtl", "ztl", "ZTL gates"]];
 const flip = (id) => { $(id).checked = !$(id).checked; $(id).dispatchEvent(new Event("change", { bubbles: true })); };
 function paintChips() {
   CHIPS.forEach(([id], i) => $("chips").children[i].classList.toggle("on", $(id).checked));
