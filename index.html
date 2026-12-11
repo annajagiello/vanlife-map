@@ -240,6 +240,8 @@
   #detail .myform > .row:last-child { position: sticky; bottom: -16px; margin: 0 -16px -16px; padding: 10px 16px 16px; background: var(--panel); } /* Save stays in reach in the longer form */
   #detail .report { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 4px; }
   #detail .report button { padding: 4px 12px; font-size: 12px; }
+  #more a { color: var(--accent); } /* the default link blue is unreadable on the dark sheet */
+  #myStats .mine { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; font-size: 13px; }
   #detail .nnone { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; font-size: 12px; border-radius: 20px; border: 1.5px dashed var(--line); color: var(--muted); }
   #detail .ngrid { display: grid; gap: 6px; margin-bottom: 8px; }
   #detail .ngrid.has { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -349,6 +351,8 @@
           <span class="meta">Map shows</span><div id="hl"><button data-m="max">Daily high</button><button data-m="min" class="on">Daily low</button><button data-m="rain">Rain</button></div>
         </div>
       </div>
+      <div class="sect">My stats</div>
+      <div id="myStats"></div>
       <div class="sect">Privacy</div>
       <div class="row"><label><input type="checkbox" id="usageOn" checked> Anonymous usage counts</label></div>
       <div class="meta">Daily totals to improve the app: what is tapped, your country, the areas searched (about 50 km) and which places are opened, marked, hidden or given a service. No name, account or exact position.</div>
@@ -2072,7 +2076,25 @@ function once(name) {
   store.set("did", [...done, name].join(","));
   bump("did_" + name);
 }
+// "My stats" in Settings: your own numbers, kept on this device only (also when usage counts are switched off).
+function countMine(name) {
+  if (name !== "tap_navigate" && !name.startsWith("pin_")) return;
+  const key = name === "tap_navigate" ? "my_navigate" : "my_opened";
+  store.set(key, String((Number(store.get(key)) || 0) + 1));
+}
+function paintMine() {
+  const today = new Date().toISOString().slice(0, 10);
+  if (store.get("my_day") !== today) { store.set("my_day", today); store.set("my_days", String((Number(store.get("my_days") || store.get("day_count")) || 0) + 1)); }
+  const been = [...visited.values()], auto = been.filter((v) => v.auto).length, mine = [...mySpots.values()];
+  const rows = [["Days you used the app", store.get("my_days") || 1], ["Favourites", favs.size], ["Visited, marked by you", been.length - auto], ["Visited, marked automatically", auto],
+    ["Spots you added", mine.length], ["…of them shared", mine.filter((x) => x.shared).length], ["Places where you noted services", facilities.size], ["Hidden places", hiddenPois.size],
+    ["Spot cards opened", store.get("my_opened") || 0], ["Times you tapped Navigate", store.get("my_navigate") || 0]];
+  $("myStats").replaceChildren(...rows.map(([text, n]) => { const row = el("div", null, "mine"); row.append(el("span", text), el("strong", String(n))); return row; }));
+}
+document.addEventListener("click", () => setTimeout(paintMine, 0)); // numbers follow whatever was just tapped
+setTimeout(paintMine, 0);
 function track(name) {
+  countMine(name);
   if (!counted()) return;
   bump(name);
   const first = FIRSTS.find(([re]) => re.test(name));
