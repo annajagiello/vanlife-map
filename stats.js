@@ -3,7 +3,7 @@
 // only once searched AREA_MIN times) and how often a Google place (by its place ID) is opened, favourited, marked visited, hidden or given a service note.
 // Stored in D1 (table "events"). Reading them needs the STATS_KEY secret set in Cloudflare.
 
-const NAME = /^(ping|open|day_new|day_returning|(tap|pin|on|off|note|spot|mark)_[A-Za-z]{1,24}|area_-?\d{1,2}(\.5)?_-?\d{1,3}(\.5)?|(opened|faved|visited|hidden|noted)_[A-Za-z0-9_-]{10,200})$/;
+const NAME = /^(ping|open|day_new|day_returning|(tap|pin|on|off|note|spot|mark)_[A-Za-z]{1,24}|(days|back)_\d{1,2}|did_[A-Za-z]{1,24}|area_-?\d{1,2}(\.5)?_-?\d{1,3}(\.5)?|(opened|faved|visited|hidden|noted)_[A-Za-z0-9_-]{10,200})$/;
 const AREA_MIN = 3; // an area searched fewer times than this is not shown, so a lone user can't be picked out as easily
 
 let ready = false;

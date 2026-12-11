@@ -1973,7 +1973,21 @@ document.addEventListener("change", paintChips);
 const COUNTING = location.hostname === "vanlife-map.annajagiello.workers.dev";
 let counts = {};
 const counted = () => COUNTING && $("usageOn").checked && !store.get("no_stats");
-function track(name) { if (counted()) counts[name] = (counts[name] || 0) + 1; }
+function bump(name) { counts[name] = (counts[name] || 0) + 1; }
+// "Did it at least once": the device remembers what it has done and counts itself only the first time. No ID is sent.
+const FIRSTS = [[/^pin_/, "openSpot"], [/^tap_navigate$/, "navigate"], [/^spot_/, "addSpot"], [/^note_/, "service"], [/^mark_favourite$/, "favourite"]];
+function once(name) {
+  const done = (store.get("did") || "").split(",").filter(Boolean);
+  if (done.includes(name)) return;
+  store.set("did", [...done, name].join(","));
+  bump("did_" + name);
+}
+function track(name) {
+  if (!counted()) return;
+  bump(name);
+  const first = FIRSTS.find(([re]) => re.test(name));
+  if (first) once(first[1]);
+}
 function sendCounts() {
   if (!counted() || !Object.keys(counts).length) return;
   if (navigator.sendBeacon("/api/event", JSON.stringify({ events: counts }))) counts = {};
@@ -1985,7 +1999,17 @@ $("usageOn").addEventListener("change", () => { store.set("usage_off", $("usageO
 { // one visit, and once a day whether this device is new or has been here before (the dates stay on the device)
   const today = new Date().toISOString().slice(0, 10), first = store.get("first_day") || today;
   track("open");
-  if (store.get("last_day") !== today) track(first === today ? "day_new" : "day_returning");
+  if (store.get("last_day") !== today) {
+    track(first === today ? "day_new" : "day_returning");
+    if (counted()) { // coming back, also worked out on the device: nth day of use, and still around after 1 / 7 / 30 days
+      const days = (Number(store.get("day_count")) || (first === today ? 0 : 1)) + 1;
+      store.set("day_count", String(days));
+      if ([2, 5, 10].includes(days)) bump("days_" + days);
+      const since = Math.round((Date.parse(today) - Date.parse(first)) / 864e5), had = (store.get("back") || "").split(",").filter(Boolean);
+      for (const n of [1, 7, 30]) if (since >= n && !had.includes(String(n))) { had.push(String(n)); bump("back_" + n); }
+      store.set("back", had.join(","));
+    }
+  }
   if (counted()) { store.set("first_day", first); store.set("last_day", today); }
 }
 const TAPS = { gotoBtn: "search", locBtn: "locate", addBtn: "addSpot", moreBtn: "settings", satBtn: "satellite", layersBtn: "weatherMap" };
