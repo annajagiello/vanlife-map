@@ -35,7 +35,7 @@ export async function handleStats(request, env, path) {
   if (path === "/api/stats" && request.method === "GET") {
     // Without the secret the address answers like any unknown page.
     if (!env.STATS_KEY) return json({ error: "STATS_KEY is not set in Cloudflare" }, 404);
-    if (request.headers.get("X-Stats-Key") !== env.STATS_KEY) return json({ error: "wrong key" }, 401);
+    if ((request.headers.get("X-Stats-Key") || "").trim() !== String(env.STATS_KEY).trim()) return json({ error: "wrong key" }, 401);
     await table(env.DB);
     const days = Math.min(Math.max(Number(new URL(request.url).searchParams.get("days")) || 30, 1), 365);
     const { results } = await env.DB.prepare("SELECT day, name, n FROM events WHERE day >= ? AND name <> 'ping' ORDER BY day").bind(dayOf(Date.now() - (days - 1) * 864e5)).all();
