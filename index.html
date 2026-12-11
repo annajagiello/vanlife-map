@@ -353,6 +353,7 @@
       <div class="row"><label><input type="checkbox" id="usageOn" checked> Anonymous usage counts</label></div>
       <div class="meta">Daily totals to improve the app: what is tapped, your country, the areas searched (about 50 km) and which places are opened, marked, hidden or given a service. No name, account or exact position.</div>
       <div class="meta" style="margin-top:6px"><a href="privacy.html">Privacy and rules for shared content</a></div>
+      <div class="meta" id="statsLink" style="margin-top:6px" hidden><a href="stats.html">Usage stats</a></div>
       <div class="sect">Account</div>
       <div id="acct" style="display:grid; gap:6px; margin-top:4px"></div>
       <div id="keyChoice" style="display:grid; gap:4px; margin-top:8px; justify-items: start"></div>
@@ -2083,6 +2084,7 @@ function sendCounts() {
 }
 setInterval(sendCounts, 20000);
 document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") sendCounts(); });
+$("statsLink").hidden = !store.get("stats_key"); // only where the stats password was accepted (the page asks for it anyway)
 $("usageOn").checked = store.get("usage_off") !== "1";
 $("usageOn").addEventListener("change", () => { store.set("usage_off", $("usageOn").checked ? "" : "1"); counts = {}; });
 { // one visit, and once a day whether this device is new or has been here before (the dates stay on the device)
