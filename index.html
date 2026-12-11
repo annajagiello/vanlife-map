@@ -219,7 +219,7 @@
   #locBtn, #addBtn, #layersBtn { width: 46px; height: 46px; border-radius: 50%; box-shadow: var(--float); background: var(--panel); }
   #addBtn { line-height: 46px; }
   #layersBtn { display: none; position: absolute; right: 10px; z-index: 6; padding: 0; place-items: center; color: var(--text); }
-  #layersBtn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+  #layersBtn svg { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; stroke-linecap: round; }
   #layersBtn.on { background: var(--accent); color: #fff; }
   #chips { display: none; }
   #detail .notes { margin: 10px 0; }
@@ -253,7 +253,7 @@
   #detail .ngrid.warn .ncell.others { border-color: #e8590c; }
   #detail .ngrid.warn .ncell.on { background: #e8590c; }
   #satBtn { position: absolute; left: 10px; bottom: 48px; z-index: 6; width: 40px; height: 40px; padding: 0; display: grid; place-items: center; border-radius: 50%; background: var(--panel); color: var(--text); box-shadow: var(--float); }
-  #satBtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+  #satBtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
   #satBtn.on { background: var(--accent); color: #fff; }
   #wxbar, #legend { border: 0; box-shadow: var(--float); border-radius: 16px; }
   #gotoBtn svg, #moreBtn svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; display: block; }
@@ -359,7 +359,7 @@
 <div id="toast" hidden></div>
 <div id="onboard" hidden></div>
 <div id="panelHandle" aria-label="Show controls: swipe down or tap"></div>
-<div id="mapwrap"><div id="map"></div><div id="lezCredit" hidden>Zones &amp; ZTL gates © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div><button id="satBtn" aria-label="Satellite view" title="Satellite view" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"/></svg></button><button id="layersBtn" aria-label="Heat map" title="Heat map"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg></button><button id="addBtn" aria-label="Add a spot" title="Add a spot">+</button><div id="addCross" hidden>📍</div><div id="addBar" hidden></div><button id="locBtn" aria-label="Show my location" title="Show my location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.5" fill="none" stroke-width="2"/><path d="M12 1.5v3.5M12 19v3.5M1.5 12H5M19 12h3.5" stroke-width="2"/></svg></button><button id="fsBtn" aria-label="Full screen" title="Full screen">⛶</button><div id="wxbar" hidden><div id="mapDays"></div><div id="mapMode"></div></div><div id="legend" hidden></div><div id="detail" hidden></div></div>
+<div id="mapwrap"><div id="map"></div><div id="lezCredit" hidden>Zones &amp; ZTL gates © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div><button id="satBtn" aria-label="Satellite view" title="Satellite view" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg></button><button id="layersBtn" aria-label="Weather map" title="Weather map"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M9 1.8v1.4M2.8 8h1.4M4.6 3.6l1 1M13.4 3.6l-1 1M8.5 20h9a3.6 3.6 0 000-7.2 5 5 0 00-9.6 1.4A3 3 0 008.5 20z"/></svg></button><button id="addBtn" aria-label="Add a spot" title="Add a spot">+</button><div id="addCross" hidden>📍</div><div id="addBar" hidden></div><button id="locBtn" aria-label="Show my location" title="Show my location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.5" fill="none" stroke-width="2"/><path d="M12 1.5v3.5M12 19v3.5M1.5 12H5M19 12h3.5" stroke-width="2"/></svg></button><button id="fsBtn" aria-label="Full screen" title="Full screen">⛶</button><div id="wxbar" hidden><div id="mapDays"></div><div id="mapMode"></div></div><div id="legend" hidden></div><div id="detail" hidden></div></div>
 
 <script>
 const $ = (id) => document.getElementById(id);
