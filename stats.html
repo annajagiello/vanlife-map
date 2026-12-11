@@ -17,6 +17,8 @@
   .row { display: grid; grid-template-columns: 150px 1fr 40px; gap: 8px; align-items: center; margin: 3px 0; }
   .bar { height: 8px; border-radius: 4px; background: var(--accent); }
   .muted { color: var(--muted); font-size: 12px; }
+  .place { display: flex; justify-content: space-between; gap: 12px; margin: 3px 0; }
+  a { color: var(--accent); overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -28,11 +30,12 @@
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-const GROUPS = [["Visits", (n) => n === "open" || n.startsWith("day_")], ["Buttons", (n) => n.startsWith("tap_")], ["Spot cards opened, by type", (n) => n.startsWith("pin_")],
+const GROUPS = [["Countries (app opens)", (n) => n.startsWith("country_")], ["Visits", (n) => n === "open" || n.startsWith("day_")], ["Buttons", (n) => n.startsWith("tap_")], ["Spot cards opened, by type", (n) => n.startsWith("pin_")],
   ["Marked", (n) => n.startsWith("mark_")], ["Spots added, by type", (n) => n.startsWith("spot_")], ["Services and warnings noted", (n) => n.startsWith("note_")],
   ["Filters switched on", (n) => n.startsWith("on_")], ["Filters switched off", (n) => n.startsWith("off_")]];
 const LABELS = { open: "App opened", day_new: "New devices", day_returning: "Returning (device-days)" };
-const label = (n) => LABELS[n] || n.replace(/^[a-z]+_/, "").replace(/^show/, "");
+const countryName = (c) => { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(c); } catch { return c; } };
+const label = (n) => n.startsWith("country_") ? countryName(n.slice(8)) : LABELS[n] || n.replace(/^[a-z]+_/, "").replace(/^show/, "");
 try { $("key").value = localStorage.getItem("stats_key") || ""; } catch {}
 async function show() {
   const key = $("key").value.trim();
@@ -55,10 +58,87 @@ async function show() {
     for (const n of names) { const row = el("div", null, "row"), track = el("div"), bar = el("div", null, "bar"); bar.style.width = (total[n] / max * 100) + "%"; track.append(bar); row.append(el("span", label(n)), track, el("span", total[n])); s.append(row); }
     out.append(s);
   }
+  areasSection(out, el, total);
+  placesSection(out, el, total);
+  sharedSection(out, el, d);
   if (d.rows.length) {
     const s = el("section"); s.append(el("h2", "Day by day"));
     for (const day of Object.keys(byDay).sort().reverse()) { const v = byDay[day]; s.append(el("div", day + ": " + (v.day_new || 0) + " new, " + (v.day_returning || 0) + " returning, " + (v.open || 0) + " opens")); }
     out.append(s);
+  }
+}
+// The Google map on this page uses the app's key: one map load per view, and a few requests for place names when asked.
+let mapsReady = null;
+function loadMaps() {
+  return (mapsReady ||= (async () => {
+    let key = null;
+    try { key = localStorage.getItem("gmaps_key"); } catch {}
+    if (!key) key = (await (await fetch("/api/config")).json()).mapsKey;
+    await new Promise((resolve, reject) => {
+      window.__gm = resolve;
+      const s = document.createElement("script");
+      s.src = "https://maps.googleapis.com/maps/api/js?key=" + encodeURIComponent(key) + "&v=weekly&loading=async&callback=__gm";
+      s.onerror = reject;
+      document.head.append(s);
+    });
+  })());
+}
+async function areasSection(out, el, total) {
+  const areas = Object.keys(total).filter((n) => n.startsWith("area_")).map((n) => { const [, lat, lng] = n.split("_"); return { lat: +lat, lng: +lng, n: total[n] }; });
+  const s = el("section"); s.append(el("h2", "Where people search (areas of about 50 km, searched 3 times or more)"));
+  out.append(s);
+  if (!areas.length) { s.append(el("div", "No area has been searched 3 times yet.", "muted")); return; }
+  const box = el("div"); box.style.height = "320px"; box.style.borderRadius = "12px"; s.append(box);
+  await loadMaps();
+  const { Map } = await google.maps.importLibrary("maps");
+  const map = new Map(box, { center: { lat: 46, lng: 9 }, zoom: 4, streetViewControl: false, mapTypeControl: false });
+  const bounds = new google.maps.LatLngBounds(), max = Math.max(...areas.map((a) => a.n));
+  for (const a of areas) {
+    new google.maps.Circle({ map, center: a, radius: 12000 + 22000 * Math.sqrt(a.n / max), strokeWeight: 1, strokeColor: "#0f766e", fillColor: "#0f766e", fillOpacity: .45 });
+    bounds.extend(a);
+  }
+  if (areas.length > 1) map.fitBounds(bounds); else { map.setCenter(areas[0]); map.setZoom(7); }
+}
+function placesSection(out, el, total) {
+  const s = el("section"); s.append(el("h2", "Places that get attention"));
+  out.append(s);
+  const lists = [["opened", "Most opened"], ["faved", "Favourited"], ["visited", "Marked visited"]]
+    .map(([p, title]) => [title, Object.keys(total).filter((n) => n.startsWith(p + "_")).sort((a, b) => total[b] - total[a]).slice(0, 10).map((n) => ({ id: n.slice(p.length + 1), n: total[n] }))])
+    .filter(([, list]) => list.length);
+  if (!lists.length) { s.append(el("div", "No places counted yet.", "muted")); return; }
+  const links = [];
+  for (const [title, list] of lists) {
+    s.append(el("div", title, "muted"));
+    for (const x of list) {
+      const row = el("div", null, "place"), a = el("a", x.id.slice(0, 14) + "…");
+      a.href = "https://www.google.com/maps/place/?q=place_id:" + encodeURIComponent(x.id); a.target = "_blank"; a.rel = "noopener";
+      row.append(a, el("span", String(x.n))); s.append(row); links.push([x.id, a]);
+    }
+  }
+  const btn = el("button", "Show place names"); s.append(btn);
+  btn.onclick = async () => {
+    btn.disabled = true;
+    await loadMaps();
+    const { Place } = await google.maps.importLibrary("places");
+    for (const [id, a] of links) {
+      try { const p = new Place({ id }); await p.fetchFields({ fields: ["displayName"] }); a.textContent = p.displayName || id; } catch { a.textContent = "Unknown place"; }
+    }
+    btn.remove();
+  };
+}
+function sharedSection(out, el, d) {
+  const s = el("section"); s.append(el("h2", "Shared spots (" + (d.spots || []).length + ")"));
+  out.append(s);
+  if (!(d.spots || []).length) s.append(el("div", "Nobody has shared a spot yet.", "muted"));
+  for (const sp of d.spots || []) {
+    const row = el("div", null, "place"), a = el("a", sp.name + " (" + sp.kind + ")");
+    a.href = "https://www.google.com/maps/search/?api=1&query=" + sp.lat + "," + sp.lng; a.target = "_blank"; a.rel = "noopener";
+    row.append(a, el("span", new Date(sp.updated).toLocaleDateString())); s.append(row);
+    if (sp.note) s.append(el("div", sp.note, "muted"));
+  }
+  if ((d.notes || []).length) {
+    s.append(el("h2", "Shared notes"));
+    for (const n of d.notes) s.append(el("div", n.key + ": " + n.n + " notes on " + n.places + " places"));
   }
 }
 $("f").onsubmit = (e) => { e.preventDefault(); show(); };
