@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f766e">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="Vanlife Map">
 <link rel="manifest" href="manifest.webmanifest">
@@ -19,7 +22,7 @@
     :root { --bg: #141815; --panel: #1c211e; --text: #e8ece8; --muted: #9aa49d; --line: #2c342f; --accent: #1a9488; }
   }
   * { box-sizing: border-box; }
-  body { margin: 0; font: 14px/1.4 system-ui, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: grid; grid-template-columns: 360px 1fr; }
+  body { margin: 0; font: 13.5px/1.45 Poppins, system-ui, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: grid; grid-template-columns: 360px 1fr; }
   aside { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
   .controls { padding: 12px 16px; border-bottom: 1px solid var(--line); display: grid; gap: 10px; }
   h1 { font-size: 16px; margin: 0; }
@@ -230,6 +233,11 @@
   #detail .ntag.warn { border-color: #e8590c; }
   #detail .ntag.warn.on { background: #e8590c; color: #fff; }
   #detail .gmark { display: inline-grid; place-items: center; flex: none; width: 14px; height: 14px; border-radius: 50%; background: var(--google); color: #fff; font: 700 9px/1 system-ui, sans-serif; font-style: normal; }
+  #detail .myform .notes { margin: 0; }
+  #detail .myform .notes .meta { margin: 0 0 4px; }
+  #detail .kinds button { display: inline-flex; align-items: center; gap: 5px; }
+  #detail .kinds svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #detail .myform > .row:last-child { position: sticky; bottom: -16px; margin: 0 -16px -16px; padding: 10px 16px 16px; background: var(--panel); } /* Save stays in reach in the longer form */
   #detail .nnone { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; font-size: 12px; border-radius: 20px; border: 1.5px dashed var(--line); color: var(--muted); }
   #detail .ngrid { display: grid; gap: 6px; margin-bottom: 8px; }
   #detail .ngrid.has { grid-template-columns: repeat(5, minmax(0, 1fr)); }
@@ -259,7 +267,7 @@
     #goto { border: 0; background: transparent; font-size: 16px; outline: 0; }
     #gotoBtn, #moreBtn { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; background: transparent; flex: none; }
     #chips { display: flex; gap: 6px; margin-top: 8px; }
-    #chips button { display: inline-flex; align-items: center; gap: 5px; padding: 7px 11px; font-size: 12px; background: var(--panel); box-shadow: var(--float); white-space: nowrap; }
+    #chips button { display: inline-flex; align-items: center; gap: 4px; padding: 7px 9px; font-size: 11.5px; background: var(--panel); box-shadow: var(--float); white-space: nowrap; }
     #chips button.on { background: var(--accent); color: #fff; }
     #chips svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
     #status { align-self: start; justify-self: start; background: var(--panel); border-radius: 14px; box-shadow: var(--float); padding: 6px 12px; min-height: 0; max-height: 5.2em; }
@@ -1647,6 +1655,17 @@ function startAdd(spot) {
   bar.hidden = false;
 }
 function endAdd() { addMode = null; $("addCross").hidden = true; $("addBar").hidden = true; }
+function setNote(id, k, on) {
+  const f = { ...(facilities.get(id) || {}) };
+  if (on) f[k] = true; else delete f[k];
+  if (NOTE_KEYS.some((x) => f[x])) facilities.set(id, { ...f, at: Date.now() }); else facilities.delete(id);
+  saveFacilities();
+  if (session) { // shared with everyone
+    const c = { ...(communityNotes.get(id) || {}) }; c[k] = Math.max(0, (c[k] || 0) + (on ? 1 : -1)); communityNotes.set(id, c);
+    shareNote(id, k, on);
+  }
+  markFavs();
+}
 function spotForm(sp, isNew) {
   detailSeq++; // a card still loading must not write into the form
   const box = $("detail");
@@ -1655,17 +1674,35 @@ function spotForm(sp, isNew) {
   let kind = sp.kind || "parking";
   const kinds = el("div", null, "kinds");
   for (const [k, label] of MY_KINDS) {
-    const b = el("button", (KINDS[k]?.glyph ? KINDS[k].glyph + " " : "") + label);
+    const b = el("button", null);
+    if (ICONS[k]) b.innerHTML = icon(k);
+    b.append((ICONS[k] ? "" : (KINDS[k]?.glyph || "") + " ") + label);
     b.classList.toggle("on", k === kind);
     b.onclick = () => { kind = k; kinds.querySelectorAll("button").forEach((x) => x.classList.toggle("on", x === b)); };
     kinds.append(b);
   }
   const note = document.createElement("textarea"); note.placeholder = "Notes (optional): price, access, how quiet it is…"; note.value = sp.note || "";
+  // What the spot has and how hard it is to reach, chosen while adding it (the same notes as on the card).
+  const chosen = new Set(NOTE_KEYS.filter((k) => facilities.get(sp.id)?.[k]));
+  const picker = (list, cls) => {
+    const g = el("div", null, "ngrid " + cls);
+    for (const [k, , label] of list) {
+      const b = el("button", null, "ncell" + (chosen.has(k) ? " on" : ""));
+      b.type = "button"; b.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + NOTE_ICONS[k] + "</svg>";
+      b.append(el("span", NOTE_SHORT[k] || label)); b.setAttribute("aria-pressed", chosen.has(k));
+      b.onclick = () => { const on = !chosen.has(k); on ? chosen.add(k) : chosen.delete(k); b.classList.toggle("on", on); b.setAttribute("aria-pressed", on); };
+      g.append(b);
+    }
+    return g;
+  };
+  const services = el("div", null, "notes");
+  services.append(el("div", "At this spot", "meta"), picker(AMENITIES, "has"), el("div", "Getting there", "meta"), picker(ACCESS, "warn"));
   const save = el("button", "Save", "primary");
   save.onclick = () => {
     const wasShared = !!sp.shared;
+    for (const k of NOTE_KEYS) if (chosen.has(k) !== !!facilities.get(sp.id)?.[k]) setNote(sp.id, k, chosen.has(k));
     Object.assign(sp, { name: name.value.trim() || MY_KINDS.find(([k]) => k === kind)[1], kind, note: note.value.trim(), at: sp.at || Date.now(), shared: session ? share.checked : !!sp.shared });
-    mySpots.set(sp.id, sp); saveMySpots(); syncMySpotsIntoMap(); select(sp.id, false);
+    mySpots.set(sp.id, sp); saveMySpots(); syncMySpotsIntoMap(); markFavs(); select(sp.id, false);
     if (session && sp.shared) shareSpot(sp); else if (session && wasShared) unshareSpot(sp);
   };
   const cancel = el("button", "Cancel"); cancel.onclick = () => { if (isNew) box.hidden = true; else showDetail(sp); };
@@ -1674,7 +1711,7 @@ function spotForm(sp, isNew) {
   const shareRow = el("label", null, "meta");
   const share = el("input"); share.type = "checkbox"; share.checked = session ? sp.shared !== false : false; share.disabled = !session;
   shareRow.append(share, document.createTextNode(session ? " Share with everyone" : " Sign in (Settings → Account) to share this spot with everyone"));
-  form.append(name, el("div", "Type", "meta"), kinds, note, shareRow, buttons);
+  form.append(name, el("div", "Type", "meta"), kinds, services, note, shareRow, buttons);
   box.replaceChildren(close, el("h2", isNew ? "Add a spot" : "Edit spot"), form);
   box.hidden = false;
   if (isNew) name.focus();
@@ -1755,17 +1792,7 @@ async function showDetail(s) {
     const google = k === "toilet" && s.toilet === true; // Google lists a toilet here
     return { mine, google, known: mine || others > 0 || google, count: n || others > 0 ? Math.max(n, others + (mine ? 1 : 0)) : 0 };
   };
-  const toggleNote = (k) => {
-    const f = { ...(facilities.get(s.id) || {}) }, on = !f[k];
-    if (on) f[k] = true; else delete f[k];
-    if (NOTE_KEYS.some((x) => f[x])) facilities.set(s.id, { ...f, at: Date.now() }); else facilities.delete(s.id);
-    saveFacilities();
-    if (session) { // shared with everyone
-      const c = { ...(communityNotes.get(s.id) || {}) }; c[k] = Math.max(0, (c[k] || 0) + (on ? 1 : -1)); communityNotes.set(s.id, c);
-      shareNote(s.id, k, on);
-    }
-    markFavs();
-  };
+  const toggleNote = (k) => setNote(s.id, k, !facilities.get(s.id)?.[k]);
   const googleMark = () => { const g = el("i", "G", "gmark"); g.title = "According to Google"; g.setAttribute("aria-label", "according to Google"); return g; };
   let editingNotes = false;
   const paintNotes = () => {
