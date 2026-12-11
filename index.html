@@ -347,6 +347,9 @@
           <span class="meta">Map shows</span><div id="hl"><button data-m="max">Daily high</button><button data-m="min" class="on">Daily low</button><button data-m="rain">Rain</button></div>
         </div>
       </div>
+      <div class="sect">Privacy</div>
+      <div class="row"><label><input type="checkbox" id="usageOn" checked> Anonymous usage counts</label></div>
+      <div class="meta">Counts of what is tapped and marked, to improve the app. No name, places or locations.</div>
       <div class="sect">Account</div>
       <div id="acct" style="display:grid; gap:6px; margin-top:4px"></div>
       <div id="keyChoice" style="display:grid; gap:4px; margin-top:8px; justify-items: start"></div>
@@ -1545,6 +1548,7 @@ function select(id, pan) {
   if (s) showDetail(s);
 }
 
+let countedCard = null; // the spot card last counted
 const detailCache = new Map(); // placeId -> {summary, reviews, rating, count, open, website, toilet}
 
 function el(tag, text, cls) {
@@ -1672,6 +1676,7 @@ function startAdd(spot) {
 function endAdd() { addMode = null; $("addCross").hidden = true; $("addBar").hidden = true; }
 const hasLaundry = (id) => !!(facilities.get(id)?.laundry || communityNotes.get(id)?.laundry);
 function setNote(id, k, on, place) {
+  if (on) track("note_" + k);
   const f = { ...(facilities.get(id) || {}) };
   if (on) f[k] = true; else delete f[k];
   // With laundry noted the place also counts as a laundry spot, so keep what is needed to draw its pin (as for favourites).
@@ -1721,6 +1726,7 @@ function spotForm(sp, isNew) {
     const wasShared = !!sp.shared;
     for (const k of NOTE_KEYS) if (chosen.has(k) !== !!facilities.get(sp.id)?.[k]) setNote(sp.id, k, chosen.has(k), sp);
     Object.assign(sp, { name: name.value.trim() || MY_KINDS.find(([k]) => k === kind)[1], kind, note: note.value.trim(), at: sp.at || Date.now(), shared: session ? share.checked : !!sp.shared });
+    if (isNew) track("spot_" + sp.kind);
     mySpots.set(sp.id, sp); saveMySpots(); syncMySpotsIntoMap(); markFavs(); select(sp.id, false);
     if (session && sp.shared) shareSpot(sp); else if (session && wasShared) unshareSpot(sp);
   };
@@ -1772,6 +1778,7 @@ function markFavs() {
 }
 
 async function showDetail(s) {
+  if (s.id !== countedCard || $("detail").hidden) { countedCard = s.id; if (typeof track === "function") track("pin_" + String(s.kind || "other")); }
   const seq = ++detailSeq;
   const box = $("detail");
   box.hidden = false;
@@ -1961,6 +1968,37 @@ $("satBtn").onclick = () => {
   $("satBtn").classList.toggle("on", on); $("satBtn").setAttribute("aria-pressed", on);
 };
 document.addEventListener("change", paintChips);
+// ---- Anonymous usage counts (stats.js on the server). Only names like "tap_navigate" and a number are sent.
+const COUNTING = location.hostname === "vanlife-map.annajagiello.workers.dev";
+let counts = {};
+const counted = () => COUNTING && $("usageOn").checked && !store.get("no_stats");
+function track(name) { if (counted()) counts[name] = (counts[name] || 0) + 1; }
+function sendCounts() {
+  if (!counted() || !Object.keys(counts).length) return;
+  if (navigator.sendBeacon("/api/event", JSON.stringify({ events: counts }))) counts = {};
+}
+setInterval(sendCounts, 20000);
+document.addEventListener("visibilitychange", () => { if (document.visibilityState === "hidden") sendCounts(); });
+$("usageOn").checked = store.get("usage_off") !== "1";
+$("usageOn").addEventListener("change", () => { store.set("usage_off", $("usageOn").checked ? "" : "1"); counts = {}; });
+{ // one visit, and once a day whether this device is new or has been here before (the dates stay on the device)
+  const today = new Date().toISOString().slice(0, 10), first = store.get("first_day") || today;
+  track("open");
+  if (store.get("last_day") !== today) track(first === today ? "day_new" : "day_returning");
+  if (counted()) { store.set("first_day", first); store.set("last_day", today); }
+}
+const TAPS = { gotoBtn: "search", locBtn: "locate", addBtn: "addSpot", moreBtn: "settings", satBtn: "satellite", layersBtn: "weatherMap" };
+document.addEventListener("click", (e) => { // capture phase: runs before handlers that rebuild the card
+  const b = e.target.closest?.("button, a");
+  if (!b) return;
+  if (TAPS[b.id]) track("tap_" + TAPS[b.id]);
+  else if (b.matches("#detail .act")) track("tap_" + (b.classList.contains("pri") ? "navigate" : b.classList.contains("site") ? "website" : "googleMaps"));
+  else if (b.matches("#detail .nedit")) track("tap_editServices");
+  else if (b.matches("#detail .favbtn")) track(b.classList.contains("on") ? "mark_unfavourite" : "mark_favourite");
+  else if (b.matches("#detail .visbtn")) track(b.classList.contains("on") ? "mark_unvisited" : "mark_visited");
+  else if (b.textContent === "Hide this place") track("mark_hidden");
+}, true);
+document.addEventListener("change", (e) => { const id = e.target.id; if (e.target.type === "checkbox" && SETTING_BOXES.includes(id)) track((e.target.checked ? "on_" : "off_") + id); });
 $("showLaundry").addEventListener("change", () => { if (map) render(); });
 paintChips();
 try { localStorage.removeItem("osm_log"); } catch { /* storage blocked */ } // OSM tracking is gone

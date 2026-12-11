@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Vanlife Map usage</title>
+<style>
+  :root { --bg: #fafaf7; --panel: #fff; --text: #1d2420; --muted: #66706a; --line: #dfe3dc; --accent: #0f766e; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #141815; --panel: #1c211e; --text: #e8ece8; --muted: #9aa49d; --line: #2c342f; --accent: #1a9488; } }
+  body { margin: 0; padding: 16px; font: 14px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 640px; margin: 0 auto; }
+  input, button, select { font: inherit; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
+  button { background: var(--accent); color: #fff; border: 0; }
+  section { background: var(--panel); border-radius: 16px; padding: 12px 16px; margin-top: 12px; }
+  h1 { font-size: 20px; } h2 { font-size: 14px; margin: 0 0 8px; }
+  .row { display: grid; grid-template-columns: 150px 1fr 40px; gap: 8px; align-items: center; margin: 3px 0; }
+  .bar { height: 8px; border-radius: 4px; background: var(--accent); }
+  .muted { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Vanlife Map usage</h1>
+  <form id="f"><input type="password" id="key" placeholder="Stats key" autocomplete="off"> <select id="days"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select> <button>Show</button></form>
+  <div class="muted">Once the key is accepted, this device stops being counted.</div>
+  <div id="out"></div>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+const GROUPS = [["Visits", (n) => n === "open" || n.startsWith("day_")], ["Buttons", (n) => n.startsWith("tap_")], ["Spot cards opened, by type", (n) => n.startsWith("pin_")],
+  ["Marked", (n) => n.startsWith("mark_")], ["Spots added, by type", (n) => n.startsWith("spot_")], ["Services and warnings noted", (n) => n.startsWith("note_")],
+  ["Filters switched on", (n) => n.startsWith("on_")], ["Filters switched off", (n) => n.startsWith("off_")]];
+const LABELS = { open: "App opened", day_new: "New devices", day_returning: "Returning (device-days)" };
+const label = (n) => LABELS[n] || n.replace(/^[a-z]+_/, "").replace(/^show/, "");
+try { $("key").value = localStorage.getItem("stats_key") || ""; } catch {}
+async function show() {
+  const key = $("key").value.trim();
+  if (!key) return;
+  const r = await fetch("/api/stats?days=" + $("days").value, { headers: { "X-Stats-Key": key } });
+  const d = await r.json().catch(() => ({}));
+  const out = $("out");
+  out.replaceChildren();
+  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+  if (!r.ok) { out.append(el("section", d.error || "Could not load (" + r.status + ")")); return; }
+  try { localStorage.setItem("stats_key", key); localStorage.setItem("no_stats", "1"); } catch {}
+  const total = {}, byDay = {};
+  for (const x of d.rows) { total[x.name] = (total[x.name] || 0) + x.n; (byDay[x.day] ||= {})[x.name] = x.n; }
+  if (!d.rows.length) out.append(el("section", "Nothing counted yet in this period."));
+  for (const [title, match] of GROUPS) {
+    const names = Object.keys(total).filter(match).sort((a, b) => total[b] - total[a]);
+    if (!names.length) continue;
+    const s = el("section"); s.append(el("h2", title));
+    const max = Math.max(...names.map((n) => total[n]));
+    for (const n of names) { const row = el("div", null, "row"), track = el("div"), bar = el("div", null, "bar"); bar.style.width = (total[n] / max * 100) + "%"; track.append(bar); row.append(el("span", label(n)), track, el("span", total[n])); s.append(row); }
+    out.append(s);
+  }
+  if (d.rows.length) {
+    const s = el("section"); s.append(el("h2", "Day by day"));
+    for (const day of Object.keys(byDay).sort().reverse()) { const v = byDay[day]; s.append(el("div", day + ": " + (v.day_new || 0) + " new, " + (v.day_returning || 0) + " returning, " + (v.open || 0) + " opens")); }
+    out.append(s);
+  }
+}
+$("f").onsubmit = (e) => { e.preventDefault(); show(); };
+show();
+</script>
+</body>
+</html>

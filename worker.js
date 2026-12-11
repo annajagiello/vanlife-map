@@ -4,6 +4,7 @@
 // Note: caches.default does nothing on *.workers.dev addresses, so the in-memory cache is what helps until a custom domain.
 
 import { handleAccount } from "./account.js";
+import { handleStats } from "./stats.js";
 
 const UA = "vanlife-map/1.0 github.com/annajagiello/vanlife-map";
 const KEEP_MS = 3 * 60 * 60 * 1000;
@@ -13,6 +14,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === "/api/weather") return weather(url, ctx);
+    if (url.pathname === "/api/event" || url.pathname === "/api/stats") return handleStats(request, env, url.pathname);
     // The app's built-in Google Maps key comes from the MAPS_KEY secret in Cloudflare, so it is not in the public repo.
     // It is still visible to anyone using the app (maps keys always are); its website restriction and quotas protect it.
     if (url.pathname === "/api/config") return reply({ mapsKey: env.MAPS_KEY || "" }, 200, { "Cache-Control": "no-store" });
