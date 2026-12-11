@@ -21,6 +21,9 @@ async function ensureTables(db) {
     db.prepare("CREATE TABLE IF NOT EXISTS shared_spots (id TEXT PRIMARY KEY, sub TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, note TEXT, lat REAL NOT NULL, lng REAL NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)"),
     db.prepare("CREATE INDEX IF NOT EXISTS shared_spots_pos ON shared_spots (lat, lng)"),
     db.prepare("CREATE TABLE IF NOT EXISTS shared_notes (place TEXT NOT NULL, sub TEXT NOT NULL, key TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (place, sub, key))"),
+    // Reports on shared content (no account stored), and spots the moderator removed so they can't be uploaded again.
+    db.prepare("CREATE TABLE IF NOT EXISTS reports (target TEXT NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS removed (id TEXT PRIMARY KEY, at INTEGER NOT NULL)"),
   ]);
   tablesReady = true;
 }
@@ -107,6 +110,16 @@ export async function handleAccount(request, env, path) {
     return json(request, { notes });
   }
 
+  if (path === "/api/community/report" && request.method === "POST") { // anyone can report, signed in or not
+    const b = await request.json().catch(() => ({}));
+    const target = String(b.target || ""), reason = String(b.reason || "");
+    if (!target || target.length > 200 || !["wrong", "offensive", "not_real"].includes(reason)) return json(request, { error: "bad report" }, 400);
+    const { n } = await db.prepare("SELECT COUNT(*) AS n FROM reports WHERE at > ?").bind(Date.now() - 864e5).first();
+    if (n >= 200) return json(request, { error: "too many reports today" }, 429);
+    await db.prepare("INSERT INTO reports (target, reason, at) VALUES (?, ?, ?)").bind(target, reason, Date.now()).run();
+    return json(request, { ok: true });
+  }
+
   const sub = await sessionSub(request, db);
   if (!sub) return json(request, { error: "not signed in" }, 401);
 
@@ -119,6 +132,7 @@ export async function handleAccount(request, env, path) {
     const id = String(b.id || ""), lat = Number(b.lat), lng = Number(b.lng);
     if (!/^u:[\w-]{8,60}$/.test(id) || !SPOT_KINDS.includes(b.kind) || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return json(request, { error: "bad spot" }, 400);
     const name = String(b.name || "").slice(0, 80) || "Spot", note = String(b.note || "").slice(0, 500);
+    if (await db.prepare("SELECT id FROM removed WHERE id = ?").bind(id).first()) return json(request, { error: "this spot was removed after a report" }, 403);
     const old = await db.prepare("SELECT sub FROM shared_spots WHERE id = ?").bind(id).first();
     if (old && old.sub !== sub) return json(request, { error: "only the person who added a spot can change it" }, 403);
     if (!old) {

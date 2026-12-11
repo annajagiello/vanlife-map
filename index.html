@@ -238,6 +238,8 @@
   #detail .kinds button { display: inline-flex; align-items: center; gap: 5px; }
   #detail .kinds svg { width: 15px; height: 15px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
   #detail .myform > .row:last-child { position: sticky; bottom: -16px; margin: 0 -16px -16px; padding: 10px 16px 16px; background: var(--panel); } /* Save stays in reach in the longer form */
+  #detail .report { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 4px; }
+  #detail .report button { padding: 4px 12px; font-size: 12px; }
   #detail .nnone { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; font-size: 12px; border-radius: 20px; border: 1.5px dashed var(--line); color: var(--muted); }
   #detail .ngrid { display: grid; gap: 6px; margin-bottom: 8px; }
   #detail .ngrid.has { grid-template-columns: repeat(4, minmax(0, 1fr)); }
@@ -350,6 +352,7 @@
       <div class="sect">Privacy</div>
       <div class="row"><label><input type="checkbox" id="usageOn" checked> Anonymous usage counts</label></div>
       <div class="meta">Daily totals to improve the app: what is tapped, your country, the areas searched (about 50 km) and which places are opened, marked, hidden or given a service. No name, account or exact position.</div>
+      <div class="meta" style="margin-top:6px"><a href="privacy.html">Privacy and rules for shared content</a></div>
       <div class="sect">Account</div>
       <div id="acct" style="display:grid; gap:6px; margin-top:4px"></div>
       <div id="keyChoice" style="display:grid; gap:4px; margin-top:8px; justify-items: start"></div>
@@ -1550,6 +1553,24 @@ function select(id, pan) {
 }
 
 let countedCard = null; // the spot card last counted
+// Report shared content: three reasons, one tap; no account needed.
+function reportRow(target) {
+  const row = el("div", null, "report"), open = el("button", "Report");
+  open.onclick = () => {
+    row.replaceChildren(el("span", "What is wrong?", "meta"));
+    for (const [reason, label] of [["wrong", "Wrong or outdated"], ["offensive", "Offensive"], ["not_real", "Not a real place"]]) {
+      const b = el("button", label);
+      b.onclick = async () => {
+        row.replaceChildren(el("span", "Sending…", "meta"));
+        const r = await fetch(API_BASE + "/api/community/report", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ target, reason }) }).catch(() => null);
+        row.replaceChildren(el("span", r && r.ok ? "Thanks, it will be checked." : "Could not send. Try again later.", "meta"));
+      };
+      row.append(b);
+    }
+  };
+  row.append(open);
+  return row;
+}
 const detailCache = new Map(); // placeId -> {summary, reviews, rating, count, open, website, toilet}
 
 function el(tag, text, cls) {
@@ -1870,6 +1891,7 @@ async function showDetail(s) {
   if (s.source === "community") { // a spot another user shared
     if (s.note) box.append(el("p", s.note));
     box.append(el("div", "👥 Shared by another user" + (s.updated ? ", updated " + new Date(s.updated).toLocaleDateString() : ""), "meta"));
+    box.append(reportRow(s.id));
     return;
   }
   if (s.source === "user") { // your own spot: note, and edit / move / delete
@@ -1892,6 +1914,7 @@ async function showDetail(s) {
     return;
   }
   { // every kind of place can be hidden for good (kept in this browser, like favourites)
+    if (communityNotes.has(s.id)) box.append(reportRow(s.id)); // others' notes on this place
     const row = el("p");
     const btn = el("button", "Hide this place");
     const apply = () => { // take the pin off or put it back, without a new search where possible

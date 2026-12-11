@@ -58,6 +58,7 @@ async function show() {
     for (const n of names) { const row = el("div", null, "row"), track = el("div"), bar = el("div", null, "bar"); bar.style.width = (total[n] / max * 100) + "%"; track.append(bar); row.append(el("span", label(n)), track, el("span", total[n])); s.append(row); }
     out.append(s);
   }
+  reportsSection(out, el, d, key);
   areasSection(out, el, total);
   placesSection(out, el, total);
   sharedSection(out, el, d);
@@ -116,6 +117,24 @@ function placesSection(out, el, total) {
     }
   }
   namesButton(s, el, links);
+}
+function reportsSection(out, el, d, key) {
+  if (!(d.reports || []).length) return;
+  const s = el("section"); s.append(el("h2", "Reports to check"));
+  out.prepend(s);
+  const REASONS = { wrong: "wrong or outdated", offensive: "offensive", not_real: "not a real place" };
+  for (const r of d.reports) {
+    const spot = (d.spots || []).find((x) => x.id === r.target), row = el("div", null, "place");
+    const text = (spot ? spot.name + (spot.note ? ": " + spot.note : "") : r.target) + " — " + (REASONS[r.reason] || r.reason) + " × " + r.n;
+    const del = el("button", "Remove");
+    let armed = false;
+    del.onclick = async () => {
+      if (!armed) { armed = true; del.textContent = "Tap again"; return; }
+      const res = await fetch("/api/stats/remove", { method: "POST", headers: { "X-Stats-Key": key }, body: JSON.stringify({ target: r.target }) });
+      if (res.ok) show();
+    };
+    row.append(el("span", text), del); s.append(row);
+  }
 }
 function namesButton(s, el, links) { // names are asked from Google only on demand (a few requests)
   const btn = el("button", "Show place names"); s.append(btn);

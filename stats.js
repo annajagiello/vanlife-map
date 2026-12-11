@@ -32,6 +32,18 @@ export async function handleStats(request, env, path) {
       env.DB.prepare("INSERT INTO events (day, name, n) VALUES (?, ?, ?) ON CONFLICT(day, name) DO UPDATE SET n = n + excluded.n").bind(day, name, Math.min(n, 100))));
     return json({ ok: true, counted: rows.length });
   }
+  // Moderation: remove a shared spot, or the shared notes of a place, after a report.
+  if (path === "/api/stats/remove" && request.method === "POST") {
+    if (!env.STATS_KEY || (request.headers.get("X-Stats-Key") || "").trim() !== String(env.STATS_KEY).trim()) return json({ error: "wrong key" }, 401);
+    let target = "";
+    try { target = String(JSON.parse(await request.text()).target || ""); } catch { /* handled below */ }
+    if (!target || target.length > 200) return json({ error: "bad target" }, 400);
+    const run = (sql, ...a) => env.DB.prepare(sql).bind(...a).run();
+    if (target.startsWith("u:")) { await run("DELETE FROM shared_spots WHERE id = ?", target); await run("INSERT OR REPLACE INTO removed (id, at) VALUES (?, ?)", target, Date.now()); }
+    await run("DELETE FROM shared_notes WHERE place = ?", target);
+    await run("DELETE FROM reports WHERE target = ?", target);
+    return json({ ok: true });
+  }
   if (path === "/api/stats" && request.method === "GET") {
     // Without the secret the address answers like any unknown page.
     if (!env.STATS_KEY) return json({ error: "STATS_KEY is not set in Cloudflare" }, 404);
@@ -48,6 +60,7 @@ export async function handleStats(request, env, path) {
       days, rows,
       spots: await shared("SELECT id, kind, name, note, lat, lng, updated FROM shared_spots ORDER BY updated DESC LIMIT 200"),
       notes: await shared("SELECT key, COUNT(*) AS n, COUNT(DISTINCT place) AS places FROM shared_notes GROUP BY key ORDER BY n DESC"),
+      reports: await shared("SELECT target, reason, COUNT(*) AS n, MAX(at) AS at FROM reports GROUP BY target, reason ORDER BY at DESC LIMIT 100"),
       notedPlaces: await shared("SELECT place, GROUP_CONCAT(DISTINCT key) AS keys, MAX(at) AS at FROM shared_notes GROUP BY place ORDER BY at DESC LIMIT 100"),
     });
   }
