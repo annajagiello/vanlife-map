@@ -17,6 +17,8 @@
   .row { display: grid; grid-template-columns: 150px 1fr 40px; gap: 8px; align-items: center; margin: 3px 0; }
   .bar { height: 8px; border-radius: 4px; background: var(--accent); }
   .muted { color: var(--muted); font-size: 12px; }
+  .marks { display: grid; grid-template-columns: 1fr 80px 60px 70px; gap: 8px; margin: 3px 0; }
+  .marks span + span { text-align: right; }
   .place { display: flex; justify-content: space-between; gap: 12px; margin: 3px 0; }
   a { color: var(--accent); overflow-wrap: anywhere; }
 </style>
@@ -138,18 +140,17 @@ function reportsSection(out, el, d, key) {
     row.append(el("span", text), del); s.append(row);
   }
 }
-// Always shown, zeros included, so it is clear what is being measured.
+// One small table, always shown (zeros included): what is saved now, and what was tapped in the chosen period.
 function marksSection(out, el, total, d) {
   const s = el("section"); s.append(el("h2", "Favourites and visits"));
   out.prepend(s);
-  const line = (text, n) => { const row = el("div", null, "place"); row.append(el("span", text), el("span", String(n || 0))); s.append(row); };
-  s.append(el("div", "Taps counted in this period (counting began 11 December)", "muted"));
-  for (const k of ["mark_favourite", "mark_unfavourite", "mark_visited", "mark_unvisited", "mark_autoVisited", "mark_autoUndone"]) line(LABELS[k], total[k]);
   const v = d.saved || {};
-  s.append(el("div", "Saved right now by signed-in users (" + (v.accounts || 0) + " accounts, yours included)", "muted"));
-  line("Favourites", v.favourites);
-  line("Visited, marked by hand (or before 11 December)", v.visitedByHand);
-  line("Visited, marked automatically", v.visitedAuto);
+  const line = (cells, cls) => { const row = el("div", null, "marks " + (cls || "")); cells.forEach((c) => row.append(el("span", String(c ?? 0)))); s.append(row); };
+  line(["", "Saved now", "Added", "Removed"], "muted");
+  line(["Favourites", v.favourites, total.mark_favourite, total.mark_unfavourite]);
+  line(["Visited, by hand", v.visitedByHand, total.mark_visited, total.mark_unvisited]);
+  line(["Visited, automatic", v.visitedAuto, total.mark_autoVisited, total.mark_autoUndone]);
+  s.append(el("div", "Saved now: " + (v.accounts || 0) + " signed-in account(s), yours included. Added and removed: taps in this period, counted since 11 December.", "muted"));
 }
 function namesButton(s, el, links) { // names are asked from Google only on demand (a few requests)
   const btn = el("button", "Show place names"); s.append(btn);
