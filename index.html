@@ -240,7 +240,7 @@
   #detail .myform > .row:last-child { position: sticky; bottom: -16px; margin: 0 -16px -16px; padding: 10px 16px 16px; background: var(--panel); } /* Save stays in reach in the longer form */
   #detail .nnone { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; font-size: 12px; border-radius: 20px; border: 1.5px dashed var(--line); color: var(--muted); }
   #detail .ngrid { display: grid; gap: 6px; margin-bottom: 8px; }
-  #detail .ngrid.has { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #detail .ngrid.has { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   .pin .lau { display: none; position: absolute; left: 50%; top: -14px; transform: translateX(-50%); width: 18px; height: 18px; border-radius: 50%; background: #fab005; border: 1px solid #111; pointer-events: none; }
   .pin .lau svg { position: absolute; inset: 0; margin: auto; width: 12px; height: 12px; fill: none; stroke: #111; stroke-width: 2.2; }
   .pin.has-laundry .lau { display: block; }
@@ -261,7 +261,8 @@
     body { grid-template-rows: minmax(0, 1fr); }
     aside, body.nopanel aside { display: block; position: fixed; left: 0; right: 0; top: 0; z-index: 20; background: transparent; border: 0; padding: calc(10px + env(safe-area-inset-top)) 10px 0; pointer-events: none; }
     body.nopanel aside .controls > *:not(#tools), body.nopanel #tools > .row:first-child, body.nopanel #chips, body.nopanel #status { display: none; }
-    .controls { padding: 0; border: 0; gap: 8px; touch-action: none; }
+    .controls { padding: 0; border: 0; gap: 8px; touch-action: none; grid-template-columns: minmax(0, 1fr); }
+    #tools { min-width: 0; }
     .controls > * { pointer-events: auto; }
     .grab { display: none; }
     #tools { pointer-events: none; }
@@ -269,7 +270,10 @@
     #tools > .row:first-child { background: var(--panel); border-radius: 28px; box-shadow: var(--float); padding: 5px 6px 5px 8px; gap: 4px; }
     #goto { border: 0; background: transparent; font-size: 16px; outline: 0; }
     #gotoBtn, #moreBtn { width: 40px; height: 40px; padding: 0; display: grid; place-items: center; background: transparent; flex: none; }
-    #chips { display: flex; gap: 6px; margin-top: 8px; }
+    /* a carousel: one row that scrolls sideways, edge to edge */
+    #chips { display: flex; gap: 6px; margin: 4px -10px -8px; padding: 4px 10px 12px; overflow-x: auto; scroll-padding: 0 10px; scroll-snap-type: x proximity; touch-action: pan-x; overscroll-behavior-x: contain; scrollbar-width: none; }
+    #chips::-webkit-scrollbar { display: none; }
+    #chips button { flex: none; scroll-snap-align: start; }
     #chips button { display: inline-flex; align-items: center; gap: 4px; padding: 7px 9px; font-size: 11.5px; background: var(--panel); box-shadow: var(--float); white-space: nowrap; }
     #chips button.on { background: var(--accent); color: #fff; }
     #chips svg { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
@@ -820,6 +824,8 @@ function showResults(results, queries, bounds) {
 
 // One line-icon set for pins and chips (emoji look different on every phone).
 const ICONS = {
+  lez: '<path d="M5 19c0-9 5-14 14-14 0 9-5 14-14 14zM5 19l7-7"/>',
+  ztl: '<circle cx="12" cy="12" r="8"/><path d="M8 12h8"/>',
   camping: '<path d="M12 4L3 19h18zM12 11l-4 8M12 11l4 8"/>',
   rv: '<path d="M3 16V8a2 2 0 012-2h9l4 4 3 1v5h-2M9 16h6"/><circle cx="7" cy="16" r="2"/><circle cx="17" cy="16" r="2"/>',
   reststop: '<path d="M4 9h16M2 14h20M8.5 9L5 20M15.5 9L19 20"/>', // picnic table, the usual rest-area sign
@@ -849,7 +855,7 @@ function pin(source, name, kind, id) {
   const lau = document.createElement("span"); // laundry-here badge, shown while Laundromats is ticked
   lau.className = "lau"; lau.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + NOTE_ICONS.laundry + "</svg>";
   el.append(lbl, vis, acc, lau);
-  if (ICONS[kind] && kind !== "toilet") { el.dataset.glyph = ""; el.insertAdjacentHTML("afterbegin", icon(kind)); } // parking keeps "P", toilets "WC"
+  if (ICONS[kind] && kind !== "toilet" && kind !== "ztl") { el.dataset.glyph = ""; el.insertAdjacentHTML("afterbegin", icon(kind)); } // parking keeps "P", toilets "WC"
   return el;
 }
 
@@ -1607,12 +1613,14 @@ $("autoVisit").addEventListener("change", () => store.set("auto_visit", $("autoV
 const visited = new Map((() => { try { return Object.entries(JSON.parse(store.get("visited") || "{}")); } catch { return []; } })());
 const saveVisited = () => { store.set("visited", JSON.stringify(Object.fromEntries(visited))); markChanged(); };
 // Your own notes on what a place has (shower, toilet, bins, drinking water, grey water disposal), keyed by place id; saved like favourites and synced to the account.
-const AMENITIES = [["shower", "🚿", "Shower"], ["toilet", "🚻", "Toilet"], ["bins", "🗑️", "Bins"], ["water", "🚰", "Water"], ["greywater", "🪣", "Grey water disposal"], ["laundry", "👕", "Laundry"]];
+const AMENITIES = [["shower", "🚿", "Shower"], ["toilet", "🚻", "Toilet"], ["water", "🚰", "Water"], ["power", "⚡", "Electricity"], ["bins", "🗑️", "Bins"], ["greywater", "🪣", "Grey water disposal"], ["blackwater", "🚽", "Black water disposal"], ["laundry", "👕", "Laundry"]];
 // Access warnings, noted the same way; any of them puts a small ⚠ on the place's pin.
 const ACCESS = [["narrow", "↔️", "Narrow road"], ["hairpins", "〰️", "Hairpins / steep"], ["unpaved", "🪨", "Unpaved track"], ["limit", "🚧", "Height or width limit"]];
 const NOTE_KEYS = [...AMENITIES, ...ACCESS].map(([k]) => k);
-const NOTE_SHORT = { greywater: "Grey water", limit: "Height / width" }; // shorter than the full label, to fit the card
+const NOTE_SHORT = { greywater: "Grey water", blackwater: "Black water", limit: "Height / width" }; // shorter than the full label, to fit the card
 const NOTE_ICONS = {
+  power: '<path d="M13 3L5 14h5l-1 7 8-11h-5z"/>',
+  blackwater: '<path d="M7 8h10l1 12H6zM6 5h12M12 12v4"/>',
   laundry: '<rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="13" r="4"/><path d="M8 6.5h2"/>',
   shower: '<path d="M5 21V6a3 3 0 016 0M8 9h6a3 3 0 00-6 0zM9 13v1M12 13v3M15 13v1"/>',
   toilet: '<circle cx="7" cy="5" r="1.5"/><path d="M5 20v-5H4l1.5-6h3l1.5 6H9v5M12 4v16"/><circle cx="17" cy="5" r="1.5"/><path d="M15 20v-6h-1V9h6v5h-1v6"/>',
@@ -1938,7 +1946,7 @@ async function showDetail(s) {
 
 document.querySelectorAll("#wxopts button").forEach((b) => (b.disabled = !$("heatOn").checked)); // until Heat map is ticked
 // Phone chips and the layers button are shortcuts for checkboxes in Settings.
-const CHIPS = [["showVan", "rv", "Van stops"], ["showCamping", "camping", "Camping"], ["showToilets", "toilet", "Toilets"], ["showSupermarkets", "supermarket", "Food"]];
+const CHIPS = [["showVan", "rv", "Van stops"], ["showCamping", "camping", "Camping"], ["showToilets", "toilet", "Toilets"], ["showSupermarkets", "supermarket", "Food"], ["showLaundry", "laundry", "Laundry"], ["showMalls", "mall", "Malls"], ["showLez", "lez", "Low emission"], ["showZtl", "ztl", "ZTL gates"]];
 const flip = (id) => { $(id).checked = !$(id).checked; $(id).dispatchEvent(new Event("change", { bubbles: true })); };
 function paintChips() {
   CHIPS.forEach(([id], i) => $("chips").children[i].classList.toggle("on", $(id).checked));

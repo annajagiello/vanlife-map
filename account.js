@@ -6,7 +6,7 @@
 export const CLIENT_ID = "988770051891-dr9ava1do6jdn13j4tfeodltpj46dst0.apps.googleusercontent.com";
 const SESSION_DAYS = 180;
 const SPOT_KINDS = ["parking", "camperpark", "rv", "camping", "reststop", "toilet", "water", "dump", "laundry", "supermarket", "mine"];
-const NOTE_KEYS = ["shower", "toilet", "bins", "water", "greywater", "laundry", "narrow", "hairpins", "unpaved", "limit"];
+const NOTE_KEYS = ["shower", "toilet", "bins", "water", "greywater", "laundry", "power", "blackwater", "narrow", "hairpins", "unpaved", "limit"];
 const MAX_DOC = 300 * 1024; // bytes of saved places per user
 const ALLOWED_ORIGINS = ["https://vanlife-map.annajagiello.workers.dev", "http://localhost:8000", "http://localhost"];
 
