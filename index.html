@@ -2379,7 +2379,7 @@ function paintOnboarding() {
     const img = document.createElement("img"); img.src = "icon.svg"; img.alt = "";
     const go = el("button", "Show me what's nearby", "primary");
     go.onclick = () => { onboardStep = session ? 3 : 2; paintOnboarding(); };
-    card.append(img, el("div", "Vanlife Map", "appname"), el("h2", "Errands on the road, sorted."), el("p", "Parking, toilets, supermarkets and laundromats, with reviews, opening hours and the weather ahead."), go);
+    card.append(img, el("div", "Vanlife Map", "appname"), el("h2", "Groceries, laundry, toilets. Found together."), el("p", "Search them at once, see what's open, and check the weather ahead."), go);
   } else if (onboardStep === 2) {
     const btn = el("div");
     const skip = el("button", "Continue without account", "skip");
