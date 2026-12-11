@@ -393,7 +393,7 @@ function markChanged() {
 // Search fields stay in Google's "Pro" billing level (5,000 free requests a month instead of 1,000). Ratings, opening hours,
 // website and toilet info are Enterprise / Atmosphere fields, so they are loaded only when a pin's card is opened (DETAIL_FIELDS).
 const FIELDS = ["id", "displayName", "location", "formattedAddress", "googleMapsURI", "types", "primaryType", "primaryTypeDisplayName", "businessStatus"];
-const DETAIL_FIELDS = ["editorialSummary", "reviews", "rating", "userRatingCount", "regularOpeningHours", "currentOpeningHours", "utcOffsetMinutes", "websiteURI", "hasRestroom"];
+const DETAIL_FIELDS = ["editorialSummary", "reviews", "rating", "userRatingCount", "regularOpeningHours", "currentOpeningHours", "utcOffsetMinutes", "websiteURI", "hasRestroom", "displayName", "googleMapsURI"];
 
 // Every search runs all three; spots are told apart by their label, not filtered by the user.
 const SEARCHES = [
@@ -533,6 +533,7 @@ async function init() {
     map.addListener("idle", autoSearch);
     map.addListener("idle", alignMapButtons);
     map.addListener("idle", showLez);
+    scrubGoogle(); refreshCoords();
     markFavs(); // saved favourites appear straight away
     syncMySpotsIntoMap(); // and your own spots
     map.addListener("click", () => setSheet(false)); // tap the map to close the mobile settings sheet
@@ -1586,13 +1587,57 @@ let detailSeq = 0; // a second tap on the same pin must not append the reviews t
 // Favourites: saved in this browser only (localStorage), each with what's needed to draw its pin and open its card again,
 // so a favourite stays on the map even when it is outside the current search results.
 const FAV_KEYS = ["id", "source", "origin", "kind", "name", "lat", "lng", "url", "website", "rating", "count", "placeId", "toilet", "typeName", "inferred", "facts"];
+// Google's terms allow saving a place ID for good and its coordinates for 30 days, not its name or other details. So for a
+// Google place only the ID, coordinates (with their date) and the app's own type are saved; the name is asked from Google when
+// the pin is tapped. Your own spots, spots shared by users and other sources are saved in full.
+const COORDS_MS = 30 * 864e5;
+const isGooglePlace = (s) => s.source === "google" || s.source === "poi" || (s.source === "toilet" && s.origin !== "osm");
+function keepPlace(s) {
+  const pick = (keys) => Object.fromEntries(keys.filter((k) => s[k] !== undefined).map((k) => [k, s[k]]));
+  if (!isGooglePlace(s)) return pick(FAV_KEYS);
+  const out = { ...pick(["id", "source", "origin", "kind", "lat", "lng"]), placeId: s.placeId || String(s.id).replace(/^[gpt]:/, "") };
+  const at = s.coordsAt ?? (Number.isFinite(s.lat) ? Date.now() : 0);
+  if (Number.isFinite(out.lat) && Date.now() - at <= COORDS_MS) out.coordsAt = at;
+  else { delete out.lat; delete out.lng; } // too old: asked again by refreshCoords()
+  return out;
+}
+// Saved entries from before this rule, or from another device on an older version, are trimmed to the same shape.
+function scrubGoogle() {
+  const stale = (v) => isGooglePlace(v) && (v.name !== undefined || (Number.isFinite(v.lat) && !(Date.now() - (v.coordsAt || 0) <= COORDS_MS)));
+  const aged = (v) => keepPlace({ ...v, coordsAt: v.coordsAt ?? v.at ?? 0 }); // old entries: dated by when they were saved, if known
+  let favsChanged = false, visitedChanged = false, notesChanged = false;
+  for (const [k, v] of favs) if (stale(v)) { favs.set(k, aged(v)); favsChanged = true; }
+  for (const [k, v] of visited) if (stale(v)) { visited.set(k, { ...aged(v), at: v.at }); visitedChanged = true; }
+  for (const v of facilities.values()) if (v.place && stale(v.place)) { v.place = keepPlace({ ...v.place, coordsAt: v.place.coordsAt ?? v.at ?? 0 }); notesChanged = true; }
+  if (favsChanged) saveFavs();
+  if (visitedChanged) saveVisited();
+  if (notesChanged) saveFacilities();
+}
+let refreshingCoords = false;
+async function refreshCoords() { // one small request per saved Google place, at most every 30 days
+  if (!Place || refreshingCoords) return;
+  const need = [...favs.values(), ...visited.values(), ...[...facilities.values()].map((v) => v.place).filter(Boolean)].filter((f) => isGooglePlace(f) && !Number.isFinite(f.lat));
+  if (!need.length) return;
+  refreshingCoords = true;
+  const byId = new Map();
+  for (const f of need) { if (!byId.has(f.placeId)) byId.set(f.placeId, []); byId.get(f.placeId).push(f); }
+  for (const [placeId, list] of byId) {
+    try {
+      const place = new Place({ id: placeId });
+      await place.fetchFields({ fields: ["location"] });
+      for (const f of list) { f.lat = place.location.lat(); f.lng = place.location.lng(); f.coordsAt = Date.now(); }
+    } catch (e) { console.warn("Could not refresh a saved place:", e.message); }
+  }
+  saveFavs(); saveVisited(); saveFacilities(); markFavs();
+  refreshingCoords = false;
+}
 const favs = new Map((() => { try { return Object.entries(JSON.parse(store.get("favourites") || "{}")); } catch { return []; } })());
 const saveFavs = () => { store.set("favourites", JSON.stringify(Object.fromEntries(favs))); markChanged(); };
 let favMarkers = [];
 document.querySelectorAll("#more .chk input").forEach((i) => i.addEventListener("change", () => markFavs())); // follow the type boxes
 function toggleFav(s) {
   if (favs.has(s.id)) favs.delete(s.id);
-  else favs.set(s.id, Object.fromEntries(FAV_KEYS.filter((k) => s[k] !== undefined).map((k) => [k, s[k]])));
+  else favs.set(s.id, keepPlace(s));
   saveFavs();
   markFavs();
   return favs.has(s.id);
@@ -1612,7 +1657,7 @@ function checkDwell() {
   if (!best || bd > ARRIVE_R || visited.has(best.id)) return;
   openedAt = 0; // one mark per opening
   setVisited(best, true);
-  toast("Marked " + best.name + " as visited", () => setVisited(best, false));
+  toast("Marked " + (best.name || "this place") + " as visited", () => setVisited(best, false));
 }
 function watchVisits() {
   if (!navigator.geolocation) return;
@@ -1703,7 +1748,7 @@ function setNote(id, k, on, place) {
   if (on) f[k] = true; else delete f[k];
   // With laundry noted the place also counts as a laundry spot, so keep what is needed to draw its pin (as for favourites).
   if (!f.laundry) delete f.place;
-  else if (place) f.place = Object.fromEntries(FAV_KEYS.filter((x) => place[x] !== undefined).map((x) => [x, place[x]]));
+  else if (place) f.place = keepPlace(place);
   if (NOTE_KEYS.some((x) => f[x])) facilities.set(id, { ...f, at: Date.now() }); else facilities.delete(id);
   saveFacilities();
   if (session) { // shared with everyone
@@ -1765,7 +1810,7 @@ function spotForm(sp, isNew) {
 }
 $("addBtn").onclick = () => (addMode ? endAdd() : startAdd(null));
 function setVisited(s, on) {
-  if (on) visited.set(s.id, { ...Object.fromEntries(FAV_KEYS.filter((k) => s[k] !== undefined).map((k) => [k, s[k]])), at: visited.get(s.id)?.at || Date.now() });
+  if (on) visited.set(s.id, { ...keepPlace(s), at: visited.get(s.id)?.at || Date.now() });
   else visited.delete(s.id);
   saveVisited();
   markFavs();
@@ -1784,16 +1829,17 @@ function markFavs() {
   for (const id of new Set([...favs.keys(), ...visited.keys(), ...laundryPlaces])) { // favourites, visited and laundry places stay on the map outside the results
     const f = favs.get(id) || visited.get(id) || facilities.get(id).place;
     const asLaundry = $("showLaundry").checked && hasLaundry(id);
-    if (present.has(id) || (!favTypeOn(f.kind) && !asLaundry) || hiddenPois.has(id)) continue;
-    const content = pin(f.source === "p4n" ? "p4n" : "google", f.name, f.kind, id);
+    if (present.has(id) || (!favTypeOn(f.kind) && !asLaundry) || hiddenPois.has(id) || !Number.isFinite(f.lat)) continue;
+    const label = f.name || KINDS[f.kind]?.label || "Saved place";
+    const content = pin(f.source === "p4n" ? "p4n" : "google", label, f.kind, id);
     content.classList.add("fav-own");
     content.classList.toggle("is-fav", favs.has(id));
     content.classList.toggle("is-visited", visited.has(id));
     content.classList.toggle("hard", hardAccess(id));
     content.classList.toggle("has-laundry", asLaundry);
     if (f.source === "toilet" || f.source === "poi") content.classList.add("small");
-    const m = new AdvancedMarkerElement({ map, position: { lat: f.lat, lng: f.lng }, title: f.name, content, zIndex: 900 });
-    m.addListener("click", () => showDetail(f));
+    const m = new AdvancedMarkerElement({ map, position: { lat: f.lat, lng: f.lng }, title: label, content, zIndex: 900 });
+    m.addListener("click", () => showDetail({ ...f, name: label, nameless: !f.name }));
     favMarkers.push(m);
   }
   scheduleNotes(); // counts of shared notes for the places now on the map
@@ -1939,6 +1985,10 @@ async function showDetail(s) {
     row.append(btn);
     box.append(row);
   }
+  if (s.nameless && s.source === "toilet" && s.origin !== "osm") { // a saved toilet: only its name and link are needed
+    const place = new Place({ id: s.placeId });
+    place.fetchFields({ fields: ["displayName", "googleMapsURI"] }).then(() => { if (seq !== detailSeq) return; s.name = head.textContent = place.displayName || s.name; if (place.googleMapsURI) act("Google Maps", place.googleMapsURI, ""); }).catch(() => {});
+  }
   if (s.source !== "google" && s.source !== "poi") return; // toilets have no description or reviews
   const note = el("p", "Loading details and reviews…", "meta");
   box.append(note);
@@ -1947,10 +1997,11 @@ async function showDetail(s) {
     if (!d) {
       const place = new Place({ id: s.placeId });
       await place.fetchFields({ fields: DETAIL_FIELDS });
-      d = { summary: place.editorialSummary || "", reviews: place.reviews || [], rating: place.rating, count: place.userRatingCount, open: isOpenNow(place), website: safeUrl(place.websiteURI), toilet: place.hasRestroom };
+      d = { summary: place.editorialSummary || "", reviews: place.reviews || [], rating: place.rating, count: place.userRatingCount, open: isOpenNow(place), website: safeUrl(place.websiteURI), toilet: place.hasRestroom, name: place.displayName, url: place.googleMapsURI };
       detailCache.set(s.placeId, d);
     }
     if (seq !== detailSeq) return; // a newer tap took over
+    if (s.nameless && d.name) { s.name = d.name; s.nameless = false; head.textContent = d.name; if (!s.url && d.url) { s.url = d.url; act("Google Maps", d.url, ""); } }
     Object.assign(s, { rating: d.rating, count: d.count, open: d.open, toilet: d.toilet, website: s.website || d.website });
     meta.textContent = metaText(d.rating, d.count, true);
     info.append(el("div", d.open === true ? "Open now" : d.open === false ? "Closed now" : "Opening hours not listed by Google", "meta" + (d.open === false ? " closed" : "")));
@@ -2130,6 +2181,7 @@ function applyDoc(doc, merge) {
     saveFavs(); saveVisited(); saveHiddenPois(); saveFacilities(); saveMySpots();
     if (!merge && doc.settings && Object.keys(doc.settings).length) { store.set(SETTINGS_KEY, JSON.stringify(doc.settings)); restoreSettings(); }
   } finally { applyingDoc = false; }
+  scrubGoogle(); refreshCoords(); // an account copy saved by an older version may carry names
   if (map) { syncMySpotsIntoMap(); markFavs(); }
 }
 async function syncAccount(firstLogin) {
