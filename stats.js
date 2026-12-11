@@ -1,9 +1,9 @@
 // Anonymous usage counts: how often things are tapped and marked, summed per day. No user or device id, no typed text.
 // About places: the country of a visit (from Cloudflare), the areas searched rounded to half a degree (about 50 km, shown
-// only once searched AREA_MIN times) and how often a Google place (by its place ID) is opened, favourited or marked visited.
+// only once searched AREA_MIN times) and how often a Google place (by its place ID) is opened, favourited, marked visited, hidden or given a service note.
 // Stored in D1 (table "events"). Reading them needs the STATS_KEY secret set in Cloudflare.
 
-const NAME = /^(ping|open|day_new|day_returning|(tap|pin|on|off|note|spot|mark)_[A-Za-z]{1,24}|area_-?\d{1,2}(\.5)?_-?\d{1,3}(\.5)?|(opened|faved|visited)_[A-Za-z0-9_-]{10,200})$/;
+const NAME = /^(ping|open|day_new|day_returning|(tap|pin|on|off|note|spot|mark)_[A-Za-z]{1,24}|area_-?\d{1,2}(\.5)?_-?\d{1,3}(\.5)?|(opened|faved|visited|hidden|noted)_[A-Za-z0-9_-]{10,200})$/;
 const AREA_MIN = 3; // an area searched fewer times than this is not shown, so a lone user can't be picked out as easily
 
 let ready = false;
@@ -46,8 +46,9 @@ export async function handleStats(request, env, path) {
     const shared = async (sql) => { try { return (await env.DB.prepare(sql).bind().all()).results; } catch { return []; } }; // tables appear with the first account use
     return json({
       days, rows,
-      spots: await shared("SELECT kind, name, note, lat, lng, updated FROM shared_spots ORDER BY updated DESC LIMIT 200"),
+      spots: await shared("SELECT id, kind, name, note, lat, lng, updated FROM shared_spots ORDER BY updated DESC LIMIT 200"),
       notes: await shared("SELECT key, COUNT(*) AS n, COUNT(DISTINCT place) AS places FROM shared_notes GROUP BY key ORDER BY n DESC"),
+      notedPlaces: await shared("SELECT place, GROUP_CONCAT(DISTINCT key) AS keys, MAX(at) AS at FROM shared_notes GROUP BY place ORDER BY at DESC LIMIT 100"),
     });
   }
   return json({ error: "not found" }, 404);

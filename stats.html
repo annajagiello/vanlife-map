@@ -31,7 +31,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const GROUPS = [["Countries (app opens)", (n) => n.startsWith("country_")], ["Visits", (n) => n === "open" || n.startsWith("day_")], ["Buttons", (n) => n.startsWith("tap_")], ["Spot cards opened, by type", (n) => n.startsWith("pin_")],
-  ["Marked", (n) => n.startsWith("mark_")], ["Spots added, by type", (n) => n.startsWith("spot_")], ["Services and warnings noted", (n) => n.startsWith("note_")],
+  ["Marked", (n) => n.startsWith("mark_")], ["Spots added, by type (including private ones, counted only)", (n) => n.startsWith("spot_")], ["Services and warnings noted", (n) => n.startsWith("note_")],
   ["Filters switched on", (n) => n.startsWith("on_")], ["Filters switched off", (n) => n.startsWith("off_")]];
 const LABELS = { open: "App opened", day_new: "New devices", day_returning: "Returning (device-days)" };
 const countryName = (c) => { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(c); } catch { return c; } };
@@ -102,7 +102,7 @@ async function areasSection(out, el, total) {
 function placesSection(out, el, total) {
   const s = el("section"); s.append(el("h2", "Places that get attention"));
   out.append(s);
-  const lists = [["opened", "Most opened"], ["faved", "Favourited"], ["visited", "Marked visited"]]
+  const lists = [["opened", "Most opened"], ["faved", "Favourited"], ["visited", "Marked visited"], ["noted", "Services or warnings added"], ["hidden", "Hidden"]]
     .map(([p, title]) => [title, Object.keys(total).filter((n) => n.startsWith(p + "_")).sort((a, b) => total[b] - total[a]).slice(0, 10).map((n) => ({ id: n.slice(p.length + 1), n: total[n] }))])
     .filter(([, list]) => list.length);
   if (!lists.length) { s.append(el("div", "No places counted yet.", "muted")); return; }
@@ -115,6 +115,9 @@ function placesSection(out, el, total) {
       row.append(a, el("span", String(x.n))); s.append(row); links.push([x.id, a]);
     }
   }
+  namesButton(s, el, links);
+}
+function namesButton(s, el, links) { // names are asked from Google only on demand (a few requests)
   const btn = el("button", "Show place names"); s.append(btn);
   btn.onclick = async () => {
     btn.disabled = true;
@@ -139,6 +142,18 @@ function sharedSection(out, el, d) {
   if ((d.notes || []).length) {
     s.append(el("h2", "Shared notes"));
     for (const n of d.notes) s.append(el("div", n.key + ": " + n.n + " notes on " + n.places + " places"));
+  }
+  if ((d.notedPlaces || []).length) {
+    s.append(el("h2", "Places with shared services and warnings"));
+    const links = [];
+    for (const p of d.notedPlaces) {
+      const row = el("div", null, "place"), mine = (d.spots || []).find((x) => x.id === p.place), id = p.place.replace(/^[a-z]:/, "");
+      let name;
+      if (p.place.startsWith("u:")) name = el("span", mine ? mine.name : "A spot someone added (not shared)");
+      else { name = el("a", id.slice(0, 14) + "…"); name.href = "https://www.google.com/maps/place/?q=place_id:" + encodeURIComponent(id); name.target = "_blank"; name.rel = "noopener"; links.push([id, name]); }
+      row.append(name, el("span", p.keys.replace(/,/g, ", "))); s.append(row);
+    }
+    if (links.length) namesButton(s, el, links);
   }
 }
 $("f").onsubmit = (e) => { e.preventDefault(); show(); };

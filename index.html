@@ -349,7 +349,7 @@
       </div>
       <div class="sect">Privacy</div>
       <div class="row"><label><input type="checkbox" id="usageOn" checked> Anonymous usage counts</label></div>
-      <div class="meta">Daily totals to improve the app: what is tapped, your country, the areas searched (about 50 km) and which places are opened or marked. No name, account or exact position.</div>
+      <div class="meta">Daily totals to improve the app: what is tapped, your country, the areas searched (about 50 km) and which places are opened, marked, hidden or given a service. No name, account or exact position.</div>
       <div class="sect">Account</div>
       <div id="acct" style="display:grid; gap:6px; margin-top:4px"></div>
       <div id="keyChoice" style="display:grid; gap:4px; margin-top:8px; justify-items: start"></div>
@@ -1677,7 +1677,7 @@ function startAdd(spot) {
 function endAdd() { addMode = null; $("addCross").hidden = true; $("addBar").hidden = true; }
 const hasLaundry = (id) => !!(facilities.get(id)?.laundry || communityNotes.get(id)?.laundry);
 function setNote(id, k, on, place) {
-  if (on) track("note_" + k);
+  if (on) { track("note_" + k); if (place?.placeId) track("noted_" + place.placeId); }
   const f = { ...(facilities.get(id) || {}) };
   if (on) f[k] = true; else delete f[k];
   // With laundry noted the place also counts as a laundry spot, so keep what is needed to draw its pin (as for favourites).
@@ -1997,7 +1997,7 @@ document.addEventListener("click", (e) => { // capture phase: runs before handle
   else if (b.matches("#detail .nedit")) track("tap_editServices");
   else if (b.matches("#detail .favbtn")) { const on = !b.classList.contains("on"); track(on ? "mark_favourite" : "mark_unfavourite"); if (on && curSpot?.placeId) track("faved_" + curSpot.placeId); }
   else if (b.matches("#detail .visbtn")) { const on = !b.classList.contains("on"); track(on ? "mark_visited" : "mark_unvisited"); if (on && curSpot?.placeId) track("visited_" + curSpot.placeId); }
-  else if (b.textContent === "Hide this place") track("mark_hidden");
+  else if (b.textContent === "Hide this place") { track("mark_hidden"); if (curSpot?.placeId) track("hidden_" + curSpot.placeId); }
 }, true);
 document.addEventListener("change", (e) => { const id = e.target.id; if (e.target.type === "checkbox" && SETTING_BOXES.includes(id)) track((e.target.checked ? "on_" : "off_") + id); });
 $("showLaundry").addEventListener("change", () => { if (map) render(); });
