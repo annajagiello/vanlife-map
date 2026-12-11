@@ -26,13 +26,13 @@
   <p><a href="./">← Back to the map</a></p>
   <h1>Vanlife Map usage</h1>
   <form id="f"><input type="password" id="key" placeholder="Stats key" autocomplete="new-password"> <label class="muted"><input type="checkbox" id="see"> show</label> <select id="days"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select> <button>Show</button></form>
-  <div class="muted">Once the key is accepted, this device stops being counted.</div>
+  <div class="muted">Once the key is accepted, this device stops being counted. <label><input type="checkbox" id="countMe"> count it anyway</label></div>
   <div id="out"></div>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
 const GROUPS = [["Countries (app opens)", (n) => n.startsWith("country_")], ["Visits", (n) => n === "open" || n.startsWith("day_")], ["Coming back (devices)", (n) => n.startsWith("days_") || n.startsWith("back_")], ["Did at least once (devices)", (n) => n.startsWith("did_")], ["Buttons", (n) => n.startsWith("tap_")], ["Spot cards opened, by type", (n) => n.startsWith("pin_")],
-  ["Marked", (n) => n.startsWith("mark_")], ["Spots added, by type (including private ones, counted only)", (n) => n.startsWith("spot_")], ["Services and warnings noted", (n) => n.startsWith("note_")],
+  ["Hidden", (n) => n === "mark_hidden"], ["Spots added, by type (including private ones, counted only)", (n) => n.startsWith("spot_")], ["Services and warnings noted", (n) => n.startsWith("note_")],
   ["Filters switched on", (n) => n.startsWith("on_")], ["Filters switched off", (n) => n.startsWith("off_")]];
 const LABELS = { open: "App opened", day_new: "New devices", day_returning: "Returning (device-days)", days_2: "Used on 2 days", days_5: "Used on 5 days", days_10: "Used on 10 days", back_1: "Came back after 1+ days", back_7: "Came back after 7+ days", back_30: "Came back after 30+ days", did_openSpot: "Opened a spot", did_navigate: "Tapped Navigate", did_addSpot: "Added a spot", did_service: "Added a service", did_favourite: "Saved a favourite", mark_favourite: "Favourite added", mark_unfavourite: "Favourite removed", mark_visited: "Visited, marked by hand", mark_unvisited: "Visited mark removed", mark_autoVisited: "Visited, marked automatically", mark_autoUndone: "Automatic mark undone", mark_hidden: "Place hidden" };
 const countryName = (c) => { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(c); } catch { return c; } };
@@ -47,7 +47,7 @@ async function show() {
   out.replaceChildren();
   const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
   if (!r.ok) { out.append(el("section", d.error || "Could not load (" + r.status + ")")); return; }
-  try { localStorage.setItem("stats_key", key); localStorage.setItem("no_stats", "1"); } catch {}
+  try { localStorage.setItem("stats_key", key); localStorage.setItem("no_stats", $("countMe").checked ? "" : "1"); } catch {}
   const total = {}, byDay = {};
   for (const x of d.rows) { total[x.name] = (total[x.name] || 0) + x.n; (byDay[x.day] ||= {})[x.name] = x.n; }
   if (!d.rows.length) out.append(el("section", "Nothing counted yet in this period."));
@@ -59,6 +59,7 @@ async function show() {
     for (const n of names) { const row = el("div", null, "row"), track = el("div"), bar = el("div", null, "bar"); bar.style.width = (total[n] / max * 100) + "%"; track.append(bar); row.append(el("span", label(n)), track, el("span", total[n])); s.append(row); }
     out.append(s);
   }
+  marksSection(out, el, total, d);
   reportsSection(out, el, d, key);
   areasSection(out, el, total);
   placesSection(out, el, total);
@@ -137,6 +138,19 @@ function reportsSection(out, el, d, key) {
     row.append(el("span", text), del); s.append(row);
   }
 }
+// Always shown, zeros included, so it is clear what is being measured.
+function marksSection(out, el, total, d) {
+  const s = el("section"); s.append(el("h2", "Favourites and visits"));
+  out.prepend(s);
+  const line = (text, n) => { const row = el("div", null, "place"); row.append(el("span", text), el("span", String(n || 0))); s.append(row); };
+  s.append(el("div", "Taps counted in this period (counting began 11 December)", "muted"));
+  for (const k of ["mark_favourite", "mark_unfavourite", "mark_visited", "mark_unvisited", "mark_autoVisited", "mark_autoUndone"]) line(LABELS[k], total[k]);
+  const v = d.saved || {};
+  s.append(el("div", "Saved right now by signed-in users (" + (v.accounts || 0) + " accounts, yours included)", "muted"));
+  line("Favourites", v.favourites);
+  line("Visited, marked by hand (or before 11 December)", v.visitedByHand);
+  line("Visited, marked automatically", v.visitedAuto);
+}
 function namesButton(s, el, links) { // names are asked from Google only on demand (a few requests)
   const btn = el("button", "Show place names"); s.append(btn);
   btn.onclick = async () => {
@@ -176,6 +190,8 @@ function sharedSection(out, el, d) {
     if (links.length) namesButton(s, el, links);
   }
 }
+try { $("countMe").checked = !!localStorage.getItem("stats_key") && !localStorage.getItem("no_stats"); } catch {}
+$("countMe").onchange = () => { try { localStorage.setItem("no_stats", $("countMe").checked ? "" : "1"); } catch {} };
 $("see").onchange = () => { $("key").type = $("see").checked ? "text" : "password"; };
 $("f").onsubmit = (e) => { e.preventDefault(); show(); };
 show();

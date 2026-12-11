@@ -56,8 +56,18 @@ export async function handleStats(request, env, path) {
     const rows = results.filter((r) => !r.name.startsWith("area_") || areas[r.name] >= AREA_MIN);
     // Spots and notes people chose to share (already visible to every user of the app); no account numbers.
     const shared = async (sql) => { try { return (await env.DB.prepare(sql).bind().all()).results; } catch { return []; } }; // tables appear with the first account use
+    const saved = { accounts: 0, favourites: 0, visitedByHand: 0, visitedAuto: 0 }; // totals only, nothing per account
+    for (const r of await shared("SELECT doc FROM docs LIMIT 5000")) {
+      try {
+        const d = JSON.parse(r.doc), v = Object.values(d.visited || {});
+        saved.accounts++;
+        saved.favourites += Object.keys(d.favs || {}).length;
+        saved.visitedAuto += v.filter((x) => x.auto).length;
+        saved.visitedByHand += v.filter((x) => !x.auto).length;
+      } catch { /* unreadable copy: skip */ }
+    }
     return json({
-      days, rows,
+      days, rows, saved,
       spots: await shared("SELECT id, kind, name, note, lat, lng, updated FROM shared_spots ORDER BY updated DESC LIMIT 200"),
       notes: await shared("SELECT key, COUNT(*) AS n, COUNT(DISTINCT place) AS places FROM shared_notes GROUP BY key ORDER BY n DESC"),
       reports: await shared("SELECT target, reason, COUNT(*) AS n, MAX(at) AS at FROM reports GROUP BY target, reason ORDER BY at DESC LIMIT 100"),

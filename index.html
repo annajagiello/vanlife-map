@@ -1617,7 +1617,7 @@ function scrubGoogle() {
   const aged = (v) => keepPlace({ ...v, coordsAt: v.coordsAt ?? v.at ?? 0 }); // old entries: dated by when they were saved, if known
   let favsChanged = false, visitedChanged = false, notesChanged = false;
   for (const [k, v] of favs) if (stale(v)) { favs.set(k, aged(v)); favsChanged = true; }
-  for (const [k, v] of visited) if (stale(v)) { visited.set(k, { ...aged(v), at: v.at }); visitedChanged = true; }
+  for (const [k, v] of visited) if (stale(v)) { visited.set(k, { ...aged(v), at: v.at, ...(v.auto ? { auto: true } : {}) }); visitedChanged = true; }
   for (const v of facilities.values()) if (v.place && stale(v.place)) { v.place = keepPlace({ ...v.place, coordsAt: v.place.coordsAt ?? v.at ?? 0 }); notesChanged = true; }
   if (favsChanged || visitedChanged || notesChanged) quietly(() => { if (favsChanged) saveFavs(); if (visitedChanged) saveVisited(); if (notesChanged) saveFacilities(); });
 }
@@ -1671,7 +1671,7 @@ function checkDwell() {
   for (const s of places) { const d = metersBetween(s, lastFix); if (d < bd) { bd = d; best = s; } }
   if (!best || bd > ARRIVE_R || visited.has(best.id)) return;
   openedAt = 0; // one mark per opening
-  setVisited(best, true);
+  setVisited(best, true, true);
   track("mark_autoVisited"); // a count only: which place it was is not sent
   toast("Marked " + (best.name || "this place") + " as visited", () => { setVisited(best, false); track("mark_autoUndone"); });
 }
@@ -1825,8 +1825,8 @@ function spotForm(sp, isNew) {
   if (isNew) name.focus();
 }
 $("addBtn").onclick = () => (addMode ? endAdd() : startAdd(null));
-function setVisited(s, on) {
-  if (on) visited.set(s.id, { ...keepPlace(s), at: visited.get(s.id)?.at || Date.now() });
+function setVisited(s, on, auto) {
+  if (on) visited.set(s.id, { ...keepPlace(s), at: visited.get(s.id)?.at || Date.now(), ...(auto ? { auto: true } : {}) });
   else visited.delete(s.id);
   saveVisited();
   markFavs();
