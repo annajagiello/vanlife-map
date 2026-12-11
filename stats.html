@@ -174,8 +174,13 @@ function sharedSection(out, el, d) {
     if (sp.note) s.append(el("div", sp.note, "muted"));
   }
   if ((d.notes || []).length) {
-    s.append(el("h2", "Shared notes"));
-    for (const n of d.notes) s.append(el("div", n.key + ": " + n.n + " notes on " + n.places + " places"));
+    s.append(el("h2", "Places per service (shared notes)"));
+    const NAMES = { shower: "Shower", toilet: "Toilet", bins: "Bins", water: "Water", greywater: "Grey water", blackwater: "Black water", power: "Electricity", laundry: "Laundry", narrow: "Narrow road", hairpins: "Hairpins / steep", unpaved: "Unpaved track", limit: "Height / width limit" };
+    for (const n of d.notes) { // one number per service: how many places have it (and how many notes, only when several people agree)
+      const row = el("div", null, "place");
+      row.append(el("span", NAMES[n.key] || n.key), el("span", n.places + (n.n > n.places ? " (" + n.n + " notes)" : "")));
+      s.append(row);
+    }
   }
   if ((d.notedPlaces || []).length) {
     s.append(el("h2", "Places with shared services and warnings"));
@@ -185,7 +190,7 @@ function sharedSection(out, el, d) {
       let name;
       if (p.place.startsWith("u:")) name = el("span", mine ? mine.name : "A spot someone added (not shared)");
       else { name = el("a", id.slice(0, 14) + "…"); name.href = "https://www.google.com/maps/place/?q=place_id:" + encodeURIComponent(id); name.target = "_blank"; name.rel = "noopener"; links.push([id, name]); }
-      row.append(name, el("span", p.keys.replace(/,/g, ", "))); s.append(row);
+      row.append(name, el("span", p.keys.replace(/,/g, ", ") + (p.at ? " · " + new Date(p.at).toLocaleDateString() : ""))); s.append(row);
     }
     if (links.length) namesButton(s, el, links);
   }
