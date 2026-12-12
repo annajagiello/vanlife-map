@@ -101,7 +101,7 @@
   #detail .visbtn { position: absolute; top: 8px; right: 80px; width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; font-weight: 800; line-height: 1; }
   #detail .visbtn.on { color: #fff; background: #2f9e44; border-color: #2f9e44; }
   .pin .vis { display: none; position: absolute; bottom: -9px; left: -11px; width: 18px; height: 18px; border-radius: 50%; background: #2f9e44; color: #fff; border: 1px solid #111; font-size: 11px; font-weight: 800; line-height: 16px; text-align: center; pointer-events: none; }
-  .pin.is-visited .vis { display: block; }
+
   .pin .acc { display: none; position: absolute; bottom: -9px; right: -11px; width: 18px; height: 18px; border-radius: 50%; background: #f59f00; color: #111; border: 1px solid #111; font-size: 11px; font-weight: 800; line-height: 16px; text-align: center; pointer-events: none; }
   .pin.hard .acc { display: block; }
   #onboard { position: fixed; inset: 0; z-index: 300; display: grid; place-items: center; padding: 24px; background: var(--bg); color: var(--text); }
@@ -122,7 +122,7 @@
   #detail .favbtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
   #detail .favbtn.on { color: #f59f00; border-color: #f59f00; }
   #detail .favbtn.on svg { fill: #f59f00; }
-  .pin.is-fav::after { content: "★"; position: absolute; top: -10px; left: -11px; width: 18px; height: 18px; border-radius: 50%; background: #fcc419; color: #111; border: 1px solid #111; font-size: 11px; line-height: 16px; text-align: center; pointer-events: none; }
+  /* favourites and visited: the pin's white ring turns gold / green (no badges); both = gold ring with a green outline */
   #keybox { padding: 16px; }
   .sect { margin-top: 12px; font-size: 11px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); }
   #more .sect:first-of-type { margin-top: 8px; }
@@ -301,6 +301,9 @@
     #more input[type=checkbox]:checked { background: var(--accent); }
     #more input[type=checkbox]:checked::after { transform: translateX(18px); }
   }
+  .pin.is-fav:not(.sel) { border: 3px solid #fcc419; }
+  .pin.is-visited:not(.sel) { border: 3px solid #40c057; }
+  .pin.is-fav.is-visited:not(.sel) { border: 3px solid #fcc419; box-shadow: 0 0 0 2px #40c057, 0 2px 5px rgba(0,0,0,.6); }
 </style>
 </head>
 <body>
