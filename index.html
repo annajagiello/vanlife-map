@@ -248,6 +248,9 @@
   .pin .lau { display: none; position: absolute; left: 50%; top: -14px; transform: translateX(-50%); width: 18px; height: 18px; border-radius: 50%; background: #fab005; border: 1px solid #111; pointer-events: none; }
   .pin .lau svg { position: absolute; inset: 0; margin: auto; width: 12px; height: 12px; fill: none; stroke: #111; stroke-width: 2.2; }
   .pin.has-laundry .lau { display: block; }
+  .pin .wcb { display: none; position: absolute; left: -12px; top: -12px; width: 18px; height: 18px; border-radius: 50%; background: #0b7285; border: 1px solid #fff; pointer-events: none; }
+  .pin .wcb svg { position: absolute; inset: 0; margin: auto; width: 12px; height: 12px; fill: none; stroke: #fff; stroke-width: 2.2; }
+  .pin.has-toilet .wcb { display: block; }
   #detail .ngrid.warn { grid-template-columns: 1fr 1fr; margin-top: 4px; }
   #detail .ncell { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 4px; border-radius: 12px; font-size: 11px; line-height: 1.2; }
   #detail .ngrid.has .ncell { flex-direction: column; gap: 4px; }
@@ -334,7 +337,7 @@
         <label title="Motorhome aires, camper parking and rest stops"><input type="checkbox" id="showVan" checked> Van stops</label>
         <label title="Ordinary car parks (your own and saved places always show with Van stops)"><input type="checkbox" id="showParking"> Car parks</label>
         <label title="Campsites"><input type="checkbox" id="showCamping"> Campsites</label>
-        <label title="Public toilets from Google (searched only while ticked)"><input type="checkbox" id="showToilets"> Toilets</label>
+        <label title="Show places that have a toilet (noted by you or other users, or listed by Google), with a toilet badge"><input type="checkbox" id="showToilets"> Toilets</label>
         <label title="Show laundromats on the map (a Places search per view)"><input type="checkbox" id="showLaundry"> Laundromats</label>
         <label title="Show shopping malls on the map (a Places search per view)"><input type="checkbox" id="showMalls"> Malls</label>
         <label title="Show supermarkets on the map (a Places search per view)"><input type="checkbox" id="showSupermarkets"> Supermarkets</label>
@@ -565,9 +568,11 @@ $("saveKey").onclick = () => {
 };
 
 // Toilets work like the other kinds: searched only while ticked. Ticking searches the view; unticking removes the pins.
+// Toilets: no separate toilet pins; ticking the box shows the places that have a toilet (your notes, other users' notes,
+// or Google's info from a card you opened) with a small toilet badge, even if their type is not ticked.
 $("showToilets").onchange = () => {
-  if ($("showToilets").checked) { $("search").click(); return; }
   Object.values(toiletMarkers).flat().forEach((m) => (m.map = null));
+  render(); markFavs();
   toiletMarkers.google = [];
   toiletLists.google = [];
   setExtra("");
@@ -794,13 +799,6 @@ $("search").onclick = async () => {
     if (covered.length > 40) covered.shift();
     setStatus(google.length + " Google spots" + (hidden ? ", " + hidden + " other businesses hidden" : "") + (closed ? ", " + closed + " closed now hidden" : "") + (garages ? ", " + garages + " garages hidden" : "") + (capped ? " (very dense area: some spots may be missing, zoom in for more)" : "") + ".", true);
     // Public toilets and shops (map only).
-    const wantToilets = $("showToilets").checked;
-    if (wantToilets) {
-      const googleToiletsP = Place.searchByText({ textQuery: "public toilet", includedType: "public_bathroom", fields: ["id", "displayName", "location", "googleMapsURI"], locationRestriction: bounds, maxResultCount: 20 })
-        .then(({ places }) => places)
-        .catch((e) => { console.warn("Toilet search failed:", e.message); return null; });
-      loadToilets(googleToiletsP, token); // not awaited: toilets fill in as they arrive
-    }
     loadPois(bounds);
   } catch (e) {
     setStatus("Error: " + e.message);
@@ -872,7 +870,9 @@ function pin(source, name, kind, id) {
   acc.className = "acc"; acc.textContent = "⚠";
   const lau = document.createElement("span"); // laundry-here badge, shown while Laundromats is ticked
   lau.className = "lau"; lau.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + NOTE_ICONS.laundry + "</svg>";
-  el.append(lbl, vis, acc, lau);
+  const wc = document.createElement("span"); // toilet-here badge, shown while Toilets is ticked
+  wc.className = "wcb"; wc.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + NOTE_ICONS.toilet + "</svg>";
+  el.append(lbl, vis, acc, lau, wc);
   if (ICONS[kind] && kind !== "toilet" && kind !== "ztl") { el.dataset.glyph = ""; el.insertAdjacentHTML("afterbegin", icon(kind)); } // parking keeps "P", toilets "WC"
   return el;
 }
@@ -1490,8 +1490,8 @@ function render() {
   const showParking = $("showParking").checked;
   // Ordinary car parks found by Google have their own switch; a parking spot someone added still counts as a van stop.
   const carPark = (s) => s.kind === "parking" && s.source !== "user" && s.source !== "community";
-  const laundryOn = $("showLaundry").checked;
-  const shown = spots.filter((s) => (!(s.kind === "camping" ? !showCamping : carPark(s) ? !showParking : VAN.includes(s.kind) && !showVan) || (laundryOn && hasLaundry(s.id))) && !hiddenPois.has(s.id)); // toilet info is loaded per card now, so there is no "only with toilet" filter
+  const laundryOn = $("showLaundry").checked, toiletOn = $("showToilets").checked;
+  const shown = spots.filter((s) => (!(s.kind === "camping" ? !showCamping : carPark(s) ? !showParking : VAN.includes(s.kind) && !showVan) || (laundryOn && hasLaundry(s.id)) || (toiletOn && hasToilet(s.id))) && !hiddenPois.has(s.id)); // toilet info is loaded per card now, so there is no "only with toilet" filter
   if (!shown.some((s) => !$("detail").hidden && $("detail").querySelector("h2")?.textContent === s.name)) $("detail").hidden = true;
   const keepIds = new Set(shown.map((s) => s.id));
   markers.forEach((m, id) => { if (!keepIds.has(id)) { m.map = null; markers.delete(id); } });
@@ -1770,12 +1770,15 @@ function startAdd(spot) {
 }
 function endAdd() { addMode = null; $("addCross").hidden = true; $("addBar").hidden = true; }
 const hasLaundry = (id) => !!(facilities.get(id)?.laundry || communityNotes.get(id)?.laundry);
+// A place has a toilet if you or other users noted one, or Google said so when its card was opened.
+const googleToilet = new Set();
+const hasToilet = (id) => !!(facilities.get(id)?.toilet || communityNotes.get(id)?.toilet || googleToilet.has(id));
 function setNote(id, k, on, place) {
   if (on) { track("note_" + k); if (place?.placeId) track("noted_" + place.placeId); }
   const f = { ...(facilities.get(id) || {}) };
   if (on) f[k] = true; else delete f[k];
   // With laundry noted the place also counts as a laundry spot, so keep what is needed to draw its pin (as for favourites).
-  if (!f.laundry) delete f.place;
+  if (!f.laundry && !f.toilet) delete f.place; // laundry or toilet noted: the place also shows when that box is ticked
   else if (place) f.place = keepPlace(place);
   if (NOTE_KEYS.some((x) => f[x])) facilities.set(id, { ...f, at: Date.now() }); else facilities.delete(id);
   saveFacilities();
@@ -1849,14 +1852,14 @@ const favTypeOn = (kind) => $(TYPE_BOX[kind] || "showVan").checked; // every oth
 // Star badge on every pin that is a favourite, plus a pin for each favourite that has none in the current results.
 function markFavs() {
   if (!map) return;
-  document.querySelectorAll(".pin[data-id]").forEach((e) => { e.classList.toggle("is-fav", favs.has(e.dataset.id)); e.classList.toggle("is-visited", visited.has(e.dataset.id)); e.classList.toggle("hard", hardAccess(e.dataset.id)); e.classList.toggle("has-laundry", $("showLaundry").checked && hasLaundry(e.dataset.id)); });
+  document.querySelectorAll(".pin[data-id]").forEach((e) => { e.classList.toggle("is-fav", favs.has(e.dataset.id)); e.classList.toggle("is-visited", visited.has(e.dataset.id)); e.classList.toggle("hard", hardAccess(e.dataset.id)); e.classList.toggle("has-laundry", $("showLaundry").checked && hasLaundry(e.dataset.id)); e.classList.toggle("has-toilet", $("showToilets").checked && hasToilet(e.dataset.id)); });
   favMarkers.forEach((m) => (m.map = null));
   favMarkers = [];
   const present = new Set([...document.querySelectorAll(".pin[data-id]:not(.fav-own)")].map((e) => e.dataset.id));
-  const laundryPlaces = $("showLaundry").checked ? [...facilities].filter(([, v]) => v.laundry && v.place).map(([id]) => id) : [];
+  const laundryPlaces = [...facilities].filter(([, v]) => v.place && (($("showLaundry").checked && v.laundry) || ($("showToilets").checked && v.toilet))).map(([id]) => id);
   for (const id of new Set([...favs.keys(), ...visited.keys(), ...laundryPlaces])) { // favourites, visited and laundry places stay on the map outside the results
     const f = favs.get(id) || visited.get(id) || facilities.get(id).place;
-    const asLaundry = $("showLaundry").checked && hasLaundry(id);
+    const asLaundry = ($("showLaundry").checked && hasLaundry(id)) || ($("showToilets").checked && hasToilet(id));
     if (present.has(id) || (!favTypeOn(f.kind) && !asLaundry) || hiddenPois.has(id) || !Number.isFinite(f.lat)) continue;
     const label = f.name || KINDS[f.kind]?.label || "Saved place";
     const content = pin(f.source === "p4n" ? "p4n" : "google", label, f.kind, id);
@@ -1864,7 +1867,8 @@ function markFavs() {
     content.classList.toggle("is-fav", favs.has(id));
     content.classList.toggle("is-visited", visited.has(id));
     content.classList.toggle("hard", hardAccess(id));
-    content.classList.toggle("has-laundry", asLaundry);
+    content.classList.toggle("has-laundry", $("showLaundry").checked && hasLaundry(id));
+    content.classList.toggle("has-toilet", $("showToilets").checked && hasToilet(id));
     if (f.source === "toilet" || f.source === "poi") content.classList.add("small");
     const m = new AdvancedMarkerElement({ map, position: { lat: f.lat, lng: f.lng }, title: label, content, zIndex: 900 });
     m.addListener("click", () => showDetail({ ...f, name: label, nameless: !f.name }));
@@ -2031,6 +2035,7 @@ async function showDetail(s) {
     if (seq !== detailSeq) return; // a newer tap took over
     if (s.nameless && d.name) { s.name = d.name; s.nameless = false; head.textContent = d.name; if (!s.url && d.url) { s.url = d.url; act("Google Maps", d.url, ""); } }
     Object.assign(s, { rating: d.rating, count: d.count, open: d.open, toilet: d.toilet, website: s.website || d.website });
+    if (d.toilet === true) { googleToilet.add(s.id); markFavs(); }
     meta.textContent = metaText(d.rating, d.count, true);
     info.append(el("div", d.open === true ? "Open now" : d.open === false ? "Closed now" : "Opening hours not listed by Google", "meta" + (d.open === false ? " closed" : "")));
     paintNotes(); // Google's toilet answer arrived: it is part of "At this spot"
