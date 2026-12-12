@@ -73,7 +73,7 @@
   .pin.small::before { font-size: 11px; font-weight: 800; color: #fff; letter-spacing: -.3px; }
   .pin.google { background: #0b57d0; }
   .pin.p4n { background: #c2410c; border-radius: 6px; }
-  .pin.sel { width: 38px; height: 38px; border: 5px solid #ffd43b; box-shadow: 0 2px 8px rgba(0,0,0,.6); }
+  .pin.sel { width: 38px; height: 38px; }
   .pin .lbl { display: none; position: absolute; left: 50%; bottom: 100%; transform: translate(-50%, -6px); white-space: nowrap; padding: 3px 8px; border-radius: 6px; background: #1d2420; color: #fff; font-weight: 600; font-size: 13px; box-shadow: 0 2px 6px rgba(0,0,0,.5); }
   .pin.sel .lbl { display: block; }
   .wx { white-space: nowrap; }
@@ -198,7 +198,7 @@
   input[type=text], input[type=password], input[type=number] { border-radius: 12px; }
   .pin { border: 0; box-shadow: 0 3px 8px rgba(0,0,0,.3); } /* no ring by default: rings mean favourite (gold) or visited (green) */
   .pin > svg { position: absolute; inset: 0; margin: auto; width: 15px; height: 15px; fill: none; stroke: #fff; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
-  .pin.sel { border: 3px solid #fff; box-shadow: 0 0 0 7px rgba(255,212,59,.75), 0 4px 10px rgba(0,0,0,.4); }
+  .pin.sel { box-shadow: 0 4px 10px rgba(0,0,0,.35); } /* selected = just bigger: no ring, no glow */
   .pin.sel > svg { width: 21px; height: 21px; }
   .pin.ztlsign { border: 0; box-shadow: none; }
   #detail { border: 0; border-radius: 22px; box-shadow: var(--float); padding: 18px 16px 16px; }
@@ -302,9 +302,9 @@
     #more input[type=checkbox]:checked { background: var(--accent); }
     #more input[type=checkbox]:checked::after { transform: translateX(18px); }
   }
-  .pin.is-fav:not(.sel) { border: 3px solid #fcc419; }
-  .pin.is-visited:not(.sel) { border: 3px solid #40c057; }
-  .pin.is-fav.is-visited:not(.sel) { border: 3px solid #40c057; } /* both: visited (green) wins */
+  .pin.is-fav { border: 3px solid #fcc419; }
+  .pin.is-visited { border: 3px solid #40c057; }
+  .pin.is-fav.is-visited { border: 3px solid #40c057; } /* both: visited (green) wins */
 </style>
 </head>
 <body>
@@ -1875,7 +1875,12 @@ function markFavs() {
   scheduleNotes(); // counts of shared notes for the places now on the map
 }
 
+function markSelected(id) { // the opened place's pin is drawn bigger, whatever kind it is
+  document.querySelectorAll(".pin.sel").forEach((e) => e.classList.remove("sel"));
+  if (id) document.querySelectorAll('.pin[data-id="' + CSS.escape(id) + '"]').forEach((e) => e.classList.add("sel"));
+}
 async function showDetail(s) {
+  markSelected(s.id);
   if (s.id !== countedCard || $("detail").hidden) { countedCard = s.id; if (typeof track === "function") { track("pin_" + String(s.kind || "other")); if (s.placeId) track("opened_" + s.placeId); } }
   const seq = ++detailSeq;
   const box = $("detail");
