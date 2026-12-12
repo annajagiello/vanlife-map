@@ -116,7 +116,6 @@
   #onboard .dots { display: flex; gap: 6px; }
   #onboard .dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
   #onboard .dots span.on { background: var(--accent); }
-  .pin.shared:not(.sel) { box-shadow: 0 0 0 3px #1c7ed6, 0 2px 5px rgba(0,0,0,.6); } /* spots shared by other users */
   #toast { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 200; display: flex; gap: 10px; align-items: center; max-width: calc(100% - 24px); padding: 8px 12px; border-radius: 10px; background: var(--panel); color: var(--text); border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0,0,0,.45); font-size: 13px; }
   #toast[hidden] { display: none; }
   #detail .favbtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
@@ -144,7 +143,6 @@
   #addCross[hidden], #addBar[hidden] { display: none; }
   #addBar { position: absolute; left: 8px; right: 8px; bottom: 8px; z-index: 8; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 12px; border-radius: 12px; background: var(--panel); color: var(--text); border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0,0,0,.45); }
   #addBar .meta { flex: 1 1 100%; }
-  .pin.mine:not(.sel) { box-shadow: 0 0 0 3px #f59f00, 0 2px 5px rgba(0,0,0,.6); } /* your own spots: orange ring, no black outline */
   #detail .myform { display: grid; gap: 8px; margin-top: 8px; }
   #detail .myform textarea { width: 100%; min-height: 60px; padding: 7px 9px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--text); font: inherit; }
   #detail .kinds { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -198,7 +196,7 @@
   button { border-radius: 20px; background: var(--soft); border-color: transparent; font-weight: 600; }
   button.primary { background: var(--accent); }
   input[type=text], input[type=password], input[type=number] { border-radius: 12px; }
-  .pin { border: 2px solid #fff; box-shadow: 0 3px 8px rgba(0,0,0,.3); }
+  .pin { border: 0; box-shadow: 0 3px 8px rgba(0,0,0,.3); } /* no ring by default: rings mean favourite (gold) or visited (green) */
   .pin > svg { position: absolute; inset: 0; margin: auto; width: 15px; height: 15px; fill: none; stroke: #fff; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
   .pin.sel { border: 3px solid #fff; box-shadow: 0 0 0 7px rgba(255,212,59,.75), 0 4px 10px rgba(0,0,0,.4); }
   .pin.sel > svg { width: 21px; height: 21px; }
@@ -1503,8 +1501,8 @@ function render() {
     }
     if (!markers.has(s.id)) {
       const m = new AdvancedMarkerElement({ map, position: { lat: s.lat, lng: s.lng }, title: s.name, content: pin(s.source, s.name, s.kind, s.id) });
-      if (s.source === "user") m.content.classList.add("mine"); // your own spots get an orange ring
-      if (s.source === "community") m.content.classList.add("shared"); // other people's spots a blue one
+      if (s.source === "user") m.content.classList.add("mine"); // classes kept for styling hooks; no ring (see the card for who added it)
+      if (s.source === "community") m.content.classList.add("shared");
       m.addListener("click", () => select(s.id, false));
       m.content.append(el("span", "⛰", "mt"));
       const wxp = el("span", null, "wx wxpin"); wxp.dataset.sid = s.id;
