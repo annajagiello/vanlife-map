@@ -8,6 +8,16 @@ import { handleStats } from "./stats.js";
 
 const UA = "vanlife-map/1.0 github.com/annajagiello/vanlife-map";
 const KEEP_MS = 3 * 60 * 60 * 1000;
+const ASSET_LINKS = [{
+  relation: ["delegate_permission/common.handle_all_urls"],
+  target: {
+    namespace: "android_app",
+    package_name: "app.vanlifemap",
+    sha256_cert_fingerprints: [
+      "6B:DB:07:AA:E7:DF:40:71:3C:3C:30:C9:18:CB:3C:17:9D:42:09:F6:1D:50:85:55:61:C0:BF:63:BC:5C:FF:7E", // upload key (PWABuilder, 15-12-2026)
+    ],
+  },
+}];
 const memory = new Map(); // "lat|lon|alt" -> { at, body }, per Worker instance
 
 export default {
@@ -17,6 +27,10 @@ export default {
     if (url.pathname === "/api/event" || url.pathname === "/api/stats" || url.pathname === "/api/stats/remove") return handleStats(request, env, url.pathname);
     // The app's built-in Google Maps key comes from the MAPS_KEY secret in Cloudflare, so it is not in the public repo.
     // It is still visible to anyone using the app (maps keys always are); its website restriction and quotas protect it.
+    // Digital Asset Links: tells Android that the Play app app.vanlifemap belongs to this site, so it opens full-screen
+    // without an address bar. Fingerprints are public: the upload key from PWABuilder; Google's app-signing key is added
+    // once Play Console shows it (Setup > App signing).
+    if (url.pathname === "/.well-known/assetlinks.json") return reply(ASSET_LINKS, 200, { "Cache-Control": "max-age=3600" });
     if (url.pathname === "/api/config") return reply({ mapsKey: env.MAPS_KEY || "" }, 200, { "Cache-Control": "no-store" });
     if (["/api/login", "/api/data", "/api/logout", "/api/account"].includes(url.pathname) || url.pathname.startsWith("/api/community/")) return handleAccount(request, env, url.pathname);
     return env.ASSETS.fetch(request);
