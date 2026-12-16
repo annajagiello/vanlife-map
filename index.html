@@ -238,7 +238,10 @@
   #detail .myform > .row:last-child { position: sticky; bottom: -16px; margin: 0 -16px -16px; padding: 10px 16px 16px; background: var(--panel); } /* Save stays in reach in the longer form */
   #detail .report { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 4px; }
   #detail .report button { padding: 4px 12px; font-size: 12px; }
-  #detail .cmts { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; }
+  #detail .cmts { border-top: 1px solid var(--line); margin: 14px 0; padding-top: 10px; }
+  #detail .cmts > strong { display: block; margin-bottom: 4px; }
+  #detail .cmts textarea { margin-top: 8px; }
+  #detail .cmts .row { margin-top: 8px; }
   #detail .cmt { padding: 6px 0; border-bottom: 1px solid var(--line); }
   #detail .cmt p { margin: 0 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
   #detail .cmt .report, #detail .cmt .row { margin: 2px 0 0; }
@@ -2019,11 +2022,12 @@ async function showDetail(s) {
   const info = el("div"); // opening hours, toilet and website: filled in once the place's details arrive
   box.append(info);
   box.append(notes);
-  box.append(commentsBox(s));
+  if (s.source !== "community" && s.source !== "user") box.append(commentsBox(s)); // shared and own spots: after their own info
   if (s.source === "community") { // a spot another user shared
     if (s.note) box.append(el("p", s.note));
     box.append(el("div", "👥 Shared by another user" + (s.updated ? ", updated " + new Date(s.updated).toLocaleDateString() : ""), "meta"));
     box.append(reportRow(s.id));
+    box.append(commentsBox(s));
     return;
   }
   if (s.source === "user") { // your own spot: note, and edit / move / delete
@@ -2043,6 +2047,7 @@ async function showDetail(s) {
     };
     row.append(edit, move, del);
     box.append(row);
+    box.append(commentsBox(s));
     return;
   }
   { // every kind of place can be hidden for good (kept in this browser, like favourites)
