@@ -1631,7 +1631,7 @@ function commentsBox(s) {
       else toast("Could not post: " + (r ? (await r.json().catch(() => ({}))).error || "HTTP " + r.status : "no connection"));
     };
     const row = el("div", null, "row"); row.append(post);
-    box.append(ta, row, el("div", "Visible to everyone. Keep it about the place.", "meta"));
+    box.append(ta, row);
   } else box.append(el("div", "Sign in under Settings → Account to leave a comment.", "meta"));
   paint();
   return box;
