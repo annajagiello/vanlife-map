@@ -134,6 +134,9 @@ export async function handleAccount(request, env, path) {
   const sub = await sessionSub(request, db);
   if (!sub) return json(request, { error: "not signed in" }, 401);
 
+  if (path.startsWith("/api/community/") && request.method === "PUT" && await db.prepare("SELECT id FROM removed WHERE id = ?").bind("author:" + sub).first())
+    return json(request, { error: "sharing is turned off for this account after reports" }, 403);
+
   if (path === "/api/community/mine" && request.method === "GET") { // all spots this account shared (to restore them on a device)
     const { results } = await db.prepare("SELECT id, kind, name, note, lat, lng, updated FROM shared_spots WHERE sub = ? LIMIT 2000").bind(sub).all();
     return json(request, { spots: results });

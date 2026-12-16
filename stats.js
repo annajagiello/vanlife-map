@@ -14,6 +14,10 @@ async function table(db) {
 }
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 export const dayOf = (ms) => new Date(ms).toISOString().slice(0, 10);
+// Anonymous author code: 6 characters derived from the Google account number, so the moderator can group one person's
+// contributions without seeing who they are.
+const authorOf = async (sub) => [...new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("author:" + sub)))].slice(0, 3).map((b) => b.toString(16).padStart(2, "0")).join("");
+const withAuthor = async (rows) => Promise.all(rows.map(async ({ sub, ...r }) => ({ ...r, author: await authorOf(sub) })));
 
 export async function handleStats(request, env, path) {
   if (!env.DB) return json({ error: "no database" }, 503);
@@ -45,6 +49,29 @@ export async function handleStats(request, env, path) {
     await run("DELETE FROM reports WHERE target = ?", target);
     return json({ ok: true });
   }
+  // Moderation: remove everything one (anonymous) author shared, and block them from sharing again.
+  if (path === "/api/stats/remove-author" && request.method === "POST") {
+    if (!env.STATS_KEY || (request.headers.get("X-Stats-Key") || "").trim() !== String(env.STATS_KEY).trim()) return json({ error: "wrong key" }, 401);
+    let author = "";
+    try { author = String(JSON.parse(await request.text()).author || ""); } catch { /* handled below */ }
+    if (!/^[0-9a-f]{6}$/.test(author)) return json({ error: "bad author" }, 400);
+    const { results } = await env.DB.prepare("SELECT sub FROM shared_spots UNION SELECT sub FROM shared_comments UNION SELECT sub FROM shared_notes").all();
+    const subs = [];
+    for (const r of results) if (await authorOf(r.sub) === author) subs.push(r.sub);
+    if (!subs.length) return json({ error: "author not found" }, 404);
+    const now = Date.now();
+    for (const sub of subs) {
+      const { results: spots } = await env.DB.prepare("SELECT id FROM shared_spots WHERE sub = ?").bind(sub).all();
+      await env.DB.batch([
+        ...spots.map((sp) => env.DB.prepare("INSERT OR REPLACE INTO removed (id, at) VALUES (?, ?)").bind(sp.id, now)),
+        env.DB.prepare("DELETE FROM shared_spots WHERE sub = ?").bind(sub),
+        env.DB.prepare("DELETE FROM shared_comments WHERE sub = ?").bind(sub),
+        env.DB.prepare("DELETE FROM shared_notes WHERE sub = ?").bind(sub),
+        env.DB.prepare("INSERT OR REPLACE INTO removed (id, at) VALUES (?, ?)").bind("author:" + sub, now), // blocked from sharing
+      ]);
+    }
+    return json({ ok: true });
+  }
   if (path === "/api/stats" && request.method === "GET") {
     // Without the secret the address answers like any unknown page.
     if (!env.STATS_KEY) return json({ error: "STATS_KEY is not set in Cloudflare" }, 404);
@@ -69,7 +96,9 @@ export async function handleStats(request, env, path) {
     }
     return json({
       days, rows, saved,
-      spots: await shared("SELECT id, kind, name, note, lat, lng, updated FROM shared_spots ORDER BY updated DESC LIMIT 200"),
+      spots: await withAuthor(await shared("SELECT id, kind, name, note, lat, lng, updated, sub FROM shared_spots ORDER BY updated DESC LIMIT 200")),
+      recentComments: await withAuthor(await shared("SELECT id, place, text, at, sub FROM shared_comments ORDER BY at DESC LIMIT 200")),
+      authors: await withAuthor(await shared("SELECT sub, SUM(s) AS spots, SUM(c) AS comments, SUM(n) AS notes, MAX(at) AS at FROM (SELECT sub, 1 AS s, 0 AS c, 0 AS n, updated AS at FROM shared_spots UNION ALL SELECT sub, 0, 1, 0, at FROM shared_comments UNION ALL SELECT sub, 0, 0, 1, at FROM shared_notes) GROUP BY sub ORDER BY at DESC LIMIT 200")),
       notes: await shared("SELECT key, COUNT(*) AS n, COUNT(DISTINCT place) AS places FROM shared_notes GROUP BY key ORDER BY n DESC"),
       reportedComments: await shared("SELECT id, text FROM shared_comments WHERE id IN (SELECT target FROM reports)"),
       comments: await shared("SELECT COUNT(*) AS n, COUNT(DISTINCT place) AS places FROM shared_comments"),

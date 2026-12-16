@@ -65,6 +65,8 @@ async function show() {
   reportsSection(out, el, d, key);
   areasSection(out, el, total);
   placesSection(out, el, total);
+  commentsSection(out, el, d, key);
+  authorsSection(out, el, d, key);
   sharedSection(out, el, d);
   if (d.rows.length) {
     const s = el("section"); s.append(el("h2", "Day by day"));
@@ -122,6 +124,48 @@ function placesSection(out, el, total) {
   }
   namesButton(s, el, links);
 }
+// Two taps to confirm, then call a moderation endpoint and reload the page's data.
+function confirmButton(el, label, url, body, key) {
+  const b = el("button", label);
+  let armed = false;
+  b.onclick = async () => {
+    if (!armed) { armed = true; b.textContent = "Tap again"; setTimeout(() => { armed = false; b.textContent = label; }, 4000); return; }
+    const res = await fetch(url, { method: "POST", headers: { "X-Stats-Key": key }, body: JSON.stringify(body) });
+    if (res.ok) show(); else b.textContent = "Failed";
+  };
+  return b;
+}
+function placeLink(el, d, place) {
+  const spot = place.startsWith("u:") && (d.spots || []).find((x) => x.id === place);
+  const a = el("a", spot ? spot.name : place.startsWith("u:") ? "user spot" : "Google place");
+  a.href = spot ? "https://www.google.com/maps/search/?api=1&query=" + spot.lat + "," + spot.lng : "https://www.google.com/maps/place/?q=place_id:" + encodeURIComponent(place);
+  a.target = "_blank"; a.rel = "noopener";
+  return a;
+}
+function commentsSection(out, el, d, key) {
+  const list = d.recentComments || [], s = el("section");
+  s.append(el("h2", "Comments (" + list.length + (list.length >= 200 ? "+, newest shown" : "") + ")"));
+  out.append(s);
+  if (!list.length) { s.append(el("div", "No comments yet.", "muted")); return; }
+  for (const c of list) {
+    const row = el("div", null, "place"), meta = el("span");
+    meta.append(placeLink(el, d, c.place), " · Author " + c.author + " · " + new Date(c.at).toLocaleDateString() + " ");
+    row.append(el("span", c.text), confirmButton(el, "Remove", "/api/stats/remove", { target: c.id }, key));
+    s.append(row, el("div", null, "muted")); s.lastChild.append(meta);
+  }
+}
+function authorsSection(out, el, d, key) {
+  const list = d.authors || [], s = el("section");
+  s.append(el("h2", "Authors (" + list.length + ")"));
+  s.append(el("div", "Anonymous codes, no names. Remove all deletes everything an author shared and stops them from sharing again.", "muted"));
+  out.append(s);
+  for (const a of list) {
+    const row = el("div", null, "place");
+    row.append(el("span", "Author " + a.author + ": " + a.spots + " spots, " + a.comments + " comments, " + a.notes + " notes · last " + new Date(a.at).toLocaleDateString()),
+      confirmButton(el, "Remove all", "/api/stats/remove-author", { author: a.author }, key));
+    s.append(row);
+  }
+}
 function reportsSection(out, el, d, key) {
   if (!(d.reports || []).length) return;
   const s = el("section"); s.append(el("h2", "Reports to check"));
@@ -172,7 +216,7 @@ function sharedSection(out, el, d) {
   for (const sp of d.spots || []) {
     const row = el("div", null, "place"), a = el("a", sp.name + " (" + sp.kind + ")");
     a.href = "https://www.google.com/maps/search/?api=1&query=" + sp.lat + "," + sp.lng; a.target = "_blank"; a.rel = "noopener";
-    row.append(a, el("span", new Date(sp.updated).toLocaleDateString())); s.append(row);
+    row.append(a, el("span", "Author " + sp.author + " · " + new Date(sp.updated).toLocaleDateString())); s.append(row);
     if (sp.note) s.append(el("div", sp.note, "muted"));
   }
   if ((d.notes || []).length) {
