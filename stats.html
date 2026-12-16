@@ -70,7 +70,8 @@ async function show() {
   sharedSection(out, el, d);
   if (d.rows.length) {
     const s = el("section"); s.append(el("h2", "Day by day"));
-    for (const day of Object.keys(byDay).sort().reverse()) { const v = byDay[day]; s.append(el("div", day + ": " + (v.day_new || 0) + " new, " + (v.day_returning || 0) + " returning, " + (v.open || 0) + " opens")); }
+    for (const day of Object.keys(byDay).sort().reverse()) { const v = byDay[day]; const where = Object.keys(v).filter((n) => n.startsWith("country_")).sort((a, b) => v[b] - v[a]).map((n) => countryName(n.slice(8)) + " " + v[n]).join(", "); // opens per country that day
+      s.append(el("div", day + ": " + (v.day_new || 0) + " new, " + (v.day_returning || 0) + " returning, " + (v.open || 0) + " opens" + (where ? " · " + where : ""))); }
     out.append(s);
   }
 }
