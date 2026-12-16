@@ -60,6 +60,7 @@
   #detail .close, #detail .favbtn { position: absolute; top: 8px; width: 30px; height: 30px; padding: 0; display: inline-flex; align-items: center; justify-content: center; line-height: 1; }
   #detail .close { right: 8px; font-size: 18px; }
   #detail p { margin: 8px 0; }
+  #detail .own-row { margin: 12px 0 16px; }
   #detail .rev { border-top: 1px solid var(--line); padding-top: 8px; margin-top: 8px; }
   #detail a { color: var(--google); }
   .pin { position: relative; width: 24px; height: 24px; border-radius: 50%; border: 0; box-shadow: 0 1px 4px rgba(0,0,0,.45); opacity: 1; transform: translateY(50%); }
@@ -2034,7 +2035,7 @@ async function showDetail(s) {
     box.append(el("div", s.shared ? "👥 Shared with everyone" : "🔒 Only you can see this spot", "meta"));
     if (s.note) box.append(el("p", s.note));
     box.append(el("div", "Your spot, added " + new Date(s.at).toLocaleDateString(), "meta"));
-    const row = el("div", null, "row");
+    const row = el("div", null, "row own-row");
     const edit = el("button", "Edit"); edit.onclick = () => spotForm(s, false);
     const move = el("button", "Move pin"); move.onclick = () => startAdd(s);
     const del = el("button", "Delete");
