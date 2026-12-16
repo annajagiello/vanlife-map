@@ -15,6 +15,7 @@ const ASSET_LINKS = [{
     package_name: "app.vanlifemap",
     sha256_cert_fingerprints: [
       "6B:DB:07:AA:E7:DF:40:71:3C:3C:30:C9:18:CB:3C:17:9D:42:09:F6:1D:50:85:55:61:C0:BF:63:BC:5C:FF:7E", // upload key (PWABuilder, 15-12-2026)
+      "EE:60:8C:70:D5:17:B9:8C:C3:61:96:F6:70:B6:5B:B0:2C:A0:89:C8:4B:0D:03:A5:16:F6:98:AA:67:51:70:52", // Play App Signing key (what users install)
     ],
   },
 }];
@@ -28,8 +29,7 @@ export default {
     // The app's built-in Google Maps key comes from the MAPS_KEY secret in Cloudflare, so it is not in the public repo.
     // It is still visible to anyone using the app (maps keys always are); its website restriction and quotas protect it.
     // Digital Asset Links: tells Android that the Play app app.vanlifemap belongs to this site, so it opens full-screen
-    // without an address bar. Fingerprints are public: the upload key from PWABuilder; Google's app-signing key is added
-    // once Play Console shows it (Setup > App signing).
+    // without an address bar. Fingerprints are public: the upload key from PWABuilder and Google's Play App Signing key.
     if (url.pathname === "/.well-known/assetlinks.json") return reply(ASSET_LINKS, 200, { "Cache-Control": "max-age=3600" });
     if (url.pathname === "/api/config") return reply({ mapsKey: env.MAPS_KEY || "" }, 200, { "Cache-Control": "no-store" });
     if (["/api/login", "/api/data", "/api/logout", "/api/account"].includes(url.pathname) || url.pathname.startsWith("/api/community/")) return handleAccount(request, env, url.pathname);
