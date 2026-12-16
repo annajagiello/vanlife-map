@@ -238,6 +238,11 @@
   #detail .myform > .row:last-child { position: sticky; bottom: -16px; margin: 0 -16px -16px; padding: 10px 16px 16px; background: var(--panel); } /* Save stays in reach in the longer form */
   #detail .report { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0 4px; }
   #detail .report button { padding: 4px 12px; font-size: 12px; }
+  #detail .cmts { border-top: 1px solid var(--line); margin-top: 10px; padding-top: 8px; }
+  #detail .cmt { padding: 6px 0; border-bottom: 1px solid var(--line); }
+  #detail .cmt p { margin: 0 0 2px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  #detail .cmt .report, #detail .cmt .row { margin: 2px 0 0; }
+  #detail .cmts textarea { width: 100%; box-sizing: border-box; min-height: 60px; border-radius: 12px; padding: 8px 10px; font: inherit; resize: vertical; }
   #more a { color: var(--accent); } /* the default link blue is unreadable on the dark sheet */
   #myStats .mine { display: flex; justify-content: space-between; gap: 12px; padding: 3px 0; font-size: 13px; }
   #detail .nnone { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; font-size: 12px; border-radius: 20px; border: 1.5px dashed var(--line); color: var(--muted); }
@@ -1583,6 +1588,51 @@ function reportRow(target) {
   row.append(open);
   return row;
 }
+// Comments: free text anyone signed in can leave on any place; everyone can read them. Own comments can be deleted,
+// others' reported (the moderator removes them from the stats page).
+function commentsBox(s) {
+  const box = el("div", null, "cmts"), list = el("div");
+  box.append(el("strong", "Comments"), list);
+  const paint = async () => {
+    const r = await fetch(API_BASE + "/api/community/comments", { method: "POST", headers: { "Content-Type": "application/json", ...(session ? { Authorization: "Bearer " + session } : {}) }, body: JSON.stringify({ place: s.id }) }).catch(() => null);
+    const items = r && r.ok ? (await r.json()).comments || [] : null;
+    list.replaceChildren();
+    if (!items) { list.append(el("div", "Comments could not be loaded.", "meta")); return; }
+    if (!items.length) list.append(el("div", "No comments yet.", "meta"));
+    for (const c of items) {
+      const item = el("div", null, "cmt");
+      item.append(el("p", c.text), el("div", (c.mine ? "You · " : "") + new Date(c.at).toLocaleDateString(), "meta"));
+      if (c.mine) {
+        const del = el("button", "Delete");
+        let armed = false;
+        del.onclick = async () => {
+          if (!armed) { armed = true; del.textContent = "Tap again to delete"; setTimeout(() => { armed = false; del.textContent = "Delete"; }, 4000); return; }
+          await api("/api/community/comment?id=" + encodeURIComponent(c.id), { method: "DELETE" }).catch(() => null);
+          paint();
+        };
+        const row = el("div", null, "row"); row.append(del); item.append(row);
+      } else item.append(reportRow(c.id));
+      list.append(item);
+    }
+  };
+  if (session) {
+    const ta = el("textarea"); ta.maxLength = 500; ta.placeholder = "Share a tip: access, prices, noise, what's there…";
+    const post = el("button", "Post comment", "primary");
+    post.onclick = async () => {
+      const text = ta.value.trim();
+      if (!text) return;
+      post.disabled = true;
+      const r = await api("/api/community/comment", { method: "PUT", body: JSON.stringify({ place: s.id, text }) }).catch(() => null);
+      post.disabled = false;
+      if (r && r.ok) { ta.value = ""; track("comment"); paint(); }
+      else toast("Could not post: " + (r ? (await r.json().catch(() => ({}))).error || "HTTP " + r.status : "no connection"));
+    };
+    const row = el("div", null, "row"); row.append(post);
+    box.append(ta, row, el("div", "Visible to everyone. Keep it about the place.", "meta"));
+  } else box.append(el("div", "Sign in under Settings → Account to leave a comment.", "meta"));
+  paint();
+  return box;
+}
 const detailCache = new Map(); // placeId -> {summary, reviews, rating, count, open, website, toilet}
 
 function el(tag, text, cls) {
@@ -1969,6 +2019,7 @@ async function showDetail(s) {
   const info = el("div"); // opening hours, toilet and website: filled in once the place's details arrive
   box.append(info);
   box.append(notes);
+  box.append(commentsBox(s));
   if (s.source === "community") { // a spot another user shared
     if (s.note) box.append(el("p", s.note));
     box.append(el("div", "👥 Shared by another user" + (s.updated ? ", updated " + new Date(s.updated).toLocaleDateString() : ""), "meta"));

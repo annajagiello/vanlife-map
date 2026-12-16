@@ -20,6 +20,9 @@ async function ensureTables(db) {
     // Shared with all users: spots people added, and their notes (shower, water, access…) on any place, one row per person.
     db.prepare("CREATE TABLE IF NOT EXISTS shared_spots (id TEXT PRIMARY KEY, sub TEXT NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, note TEXT, lat REAL NOT NULL, lng REAL NOT NULL, created INTEGER NOT NULL, updated INTEGER NOT NULL)"),
     db.prepare("CREATE INDEX IF NOT EXISTS shared_spots_pos ON shared_spots (lat, lng)"),
+    // Free-text comments on any place (Google places, shared spots, own spots), one row per comment.
+    db.prepare("CREATE TABLE IF NOT EXISTS shared_comments (id TEXT PRIMARY KEY, place TEXT NOT NULL, sub TEXT NOT NULL, text TEXT NOT NULL, at INTEGER NOT NULL)"),
+    db.prepare("CREATE INDEX IF NOT EXISTS shared_comments_place ON shared_comments (place, at)"),
     db.prepare("CREATE TABLE IF NOT EXISTS shared_notes (place TEXT NOT NULL, sub TEXT NOT NULL, key TEXT NOT NULL, at INTEGER NOT NULL, PRIMARY KEY (place, sub, key))"),
     // Reports on shared content (no account stored), and spots the moderator removed so they can't be uploaded again.
     db.prepare("CREATE TABLE IF NOT EXISTS reports (target TEXT NOT NULL, reason TEXT NOT NULL, at INTEGER NOT NULL)"),
@@ -110,6 +113,14 @@ export async function handleAccount(request, env, path) {
     return json(request, { notes });
   }
 
+  if (path === "/api/community/comments" && request.method === "POST") { // a place's comments, newest first; readable without an account
+    const { place } = await request.json().catch(() => ({}));
+    if (typeof place !== "string" || !place || place.length > 200) return json(request, { comments: [] });
+    const me = await sessionSub(request, db);
+    const { results } = await db.prepare("SELECT id, text, at, sub FROM shared_comments WHERE place = ? ORDER BY at DESC LIMIT 50").bind(place).all();
+    return json(request, { comments: results.map(({ sub: owner, ...r }) => ({ ...r, mine: owner === me })) });
+  }
+
   if (path === "/api/community/report" && request.method === "POST") { // anyone can report, signed in or not
     const b = await request.json().catch(() => ({}));
     const target = String(b.target || ""), reason = String(b.reason || "");
@@ -160,6 +171,22 @@ export async function handleAccount(request, env, path) {
     return json(request, { ok: true });
   }
 
+  if (path === "/api/community/comment" && request.method === "PUT") {
+    const b = await request.json().catch(() => ({}));
+    const place = String(b.place || ""), text = String(b.text || "").trim().slice(0, 500);
+    if (!place || place.length > 200 || !text) return json(request, { error: "bad comment" }, 400);
+    const { n } = await db.prepare("SELECT COUNT(*) AS n FROM shared_comments WHERE sub = ? AND at > ?").bind(sub, Date.now() - 864e5).first();
+    if (n >= 30) return json(request, { error: "daily limit of 30 comments reached" }, 429);
+    const id = "c:" + crypto.randomUUID();
+    await db.prepare("INSERT INTO shared_comments (id, place, sub, text, at) VALUES (?, ?, ?, ?, ?)").bind(id, place, sub, text, Date.now()).run();
+    return json(request, { ok: true, id });
+  }
+  if (path === "/api/community/comment" && request.method === "DELETE") { // only your own
+    const id = new URL(request.url).searchParams.get("id") || "";
+    await db.prepare("DELETE FROM shared_comments WHERE id = ? AND sub = ?").bind(id, sub).run();
+    return json(request, { ok: true });
+  }
+
   if (path === "/api/data" && request.method === "GET") {
     const row = await db.prepare("SELECT doc, updated FROM docs WHERE sub = ?").bind(sub).first();
     return json(request, row ? { doc: JSON.parse(row.doc), updated: row.updated } : { doc: null, updated: 0 });
@@ -184,6 +211,7 @@ export async function handleAccount(request, env, path) {
       db.prepare("DELETE FROM docs WHERE sub = ?").bind(sub),
       db.prepare("DELETE FROM shared_spots WHERE sub = ?").bind(sub), // deleting the account removes what you shared too
       db.prepare("DELETE FROM shared_notes WHERE sub = ?").bind(sub),
+      db.prepare("DELETE FROM shared_comments WHERE sub = ?").bind(sub),
       db.prepare("DELETE FROM sessions WHERE sub = ?").bind(sub),
       db.prepare("DELETE FROM users WHERE sub = ?").bind(sub),
     ]);

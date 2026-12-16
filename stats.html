@@ -129,7 +129,8 @@ function reportsSection(out, el, d, key) {
   const REASONS = { wrong: "wrong or outdated", offensive: "offensive", not_real: "not a real place" };
   for (const r of d.reports) {
     const spot = (d.spots || []).find((x) => x.id === r.target), row = el("div", null, "place");
-    const text = (spot ? spot.name + (spot.note ? ": " + spot.note : "") : r.target) + " — " + (REASONS[r.reason] || r.reason) + " × " + r.n;
+    const comment = (d.reportedComments || []).find((x) => x.id === r.target);
+    const text = (spot ? spot.name + (spot.note ? ": " + spot.note : "") : comment ? "Comment: “" + comment.text + "”" : r.target) + " — " + (REASONS[r.reason] || r.reason) + " × " + r.n;
     const del = el("button", "Remove");
     let armed = false;
     del.onclick = async () => {

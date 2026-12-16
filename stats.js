@@ -40,7 +40,8 @@ export async function handleStats(request, env, path) {
     if (!target || target.length > 200) return json({ error: "bad target" }, 400);
     const run = (sql, ...a) => env.DB.prepare(sql).bind(...a).run();
     if (target.startsWith("u:")) { await run("DELETE FROM shared_spots WHERE id = ?", target); await run("INSERT OR REPLACE INTO removed (id, at) VALUES (?, ?)", target, Date.now()); }
-    await run("DELETE FROM shared_notes WHERE place = ?", target);
+    if (target.startsWith("c:")) await run("DELETE FROM shared_comments WHERE id = ?", target); // one reported comment
+    else await run("DELETE FROM shared_notes WHERE place = ?", target);
     await run("DELETE FROM reports WHERE target = ?", target);
     return json({ ok: true });
   }
@@ -70,6 +71,8 @@ export async function handleStats(request, env, path) {
       days, rows, saved,
       spots: await shared("SELECT id, kind, name, note, lat, lng, updated FROM shared_spots ORDER BY updated DESC LIMIT 200"),
       notes: await shared("SELECT key, COUNT(*) AS n, COUNT(DISTINCT place) AS places FROM shared_notes GROUP BY key ORDER BY n DESC"),
+      reportedComments: await shared("SELECT id, text FROM shared_comments WHERE id IN (SELECT target FROM reports)"),
+      comments: await shared("SELECT COUNT(*) AS n, COUNT(DISTINCT place) AS places FROM shared_comments"),
       reports: await shared("SELECT target, reason, COUNT(*) AS n, MAX(at) AS at FROM reports GROUP BY target, reason ORDER BY at DESC LIMIT 100"),
       notedPlaces: await shared("SELECT place, GROUP_CONCAT(DISTINCT key) AS keys, MAX(at) AS at FROM shared_notes GROUP BY place ORDER BY at DESC LIMIT 100"),
     });
