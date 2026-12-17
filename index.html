@@ -689,16 +689,22 @@ async function addServiceAreas() {
   }
   const b = map.getBounds();
   if (!b) return;
-  const have = new Set(spots.map((x) => x.id));
+  // Each area gets its own pin (id "s:" + OSM id), even where Nord and Sud share one Google listing; a Google search
+  // result for the same place is dropped so it isn't shown twice.
+  const have = new Set(spots.map((x) => x.id)), listed = new Set();
   const add = [];
   for (const [lat, lng, name, placeId, osm] of serviceAreas) {
-    const id = placeId ? "g:" + placeId : "s:" + osm;
-    if (have.has(id) || !b.contains({ lat, lng })) continue;
+    if (!b.contains({ lat, lng })) continue;
+    if (placeId) listed.add("g:" + placeId);
+    const id = "s:" + osm;
+    if (have.has(id)) continue;
     const facts = ["Motorway service area · listed from OpenStreetMap (© contributors, ODbL)"];
     add.push(placeId ? { id, placeId, source: "google", kind: "reststop", name, lat, lng, typeName: "Motorway service area", facts }
       : { id, source: "services", kind: "reststop", name, lat, lng, facts, url: "https://www.google.com/maps/search/?api=1&query=" + lat + "," + lng });
   }
-  if (!add.length) return;
+  const before = spots.length;
+  spots = spots.filter((x) => !listed.has(x.id));
+  if (!add.length && spots.length === before) return;
   spots = spots.concat(add);
   render();
 }
