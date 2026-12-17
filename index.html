@@ -552,6 +552,7 @@ async function init() {
     map.addListener("idle", autoSearch);
     map.addListener("idle", alignMapButtons);
     map.addListener("idle", showLez);
+    map.addListener("idle", addServiceAreas);
     scrubGoogle(); refreshCoords();
     markFavs(); // saved favourites appear straight away
     syncMySpotsIntoMap(); // and your own spots
@@ -675,6 +676,31 @@ async function showZtl() {
   }
   if (ztlMarkers && on !== ztlVisible) ztlMarkers.forEach((m) => (m.map = on ? map : null));
   ztlVisible = on && !!ztlMarkers?.length;
+}
+// Motorway service areas in Italy (Autogrill and others), from services-it.json, built once by tools/build_services.py:
+// positions and names from OpenStreetMap, each matched to its Google place so the card shows Google's details.
+// They are added as rest stops from zoom 8, without any search, so they cost nothing until a card is opened.
+let serviceAreas = null;
+async function addServiceAreas() {
+  if (!map || map.getZoom() < 8) return;
+  if (!serviceAreas) {
+    serviceAreas = [];
+    try { serviceAreas = await fetch("services-it.json").then((r) => r.json()); } catch (e) { console.warn("Service areas unavailable:", e.message); }
+  }
+  const b = map.getBounds();
+  if (!b) return;
+  const have = new Set(spots.map((x) => x.id));
+  const add = [];
+  for (const [lat, lng, name, placeId, osm] of serviceAreas) {
+    const id = placeId ? "g:" + placeId : "s:" + osm;
+    if (have.has(id) || !b.contains({ lat, lng })) continue;
+    const facts = ["Motorway service area · listed from OpenStreetMap (© contributors, ODbL)"];
+    add.push(placeId ? { id, placeId, source: "google", kind: "reststop", name, lat, lng, typeName: "Motorway service area", facts }
+      : { id, source: "services", kind: "reststop", name, lat, lng, facts, url: "https://www.google.com/maps/search/?api=1&query=" + lat + "," + lng });
+  }
+  if (!add.length) return;
+  spots = spots.concat(add);
+  render();
 }
 function ztlCard(pr) {
   detailSeq++;
@@ -841,6 +867,7 @@ function showResults(results, queries, bounds) {
     const oldNear = kept.sort((a, b) => metersBetween(a, c0.toJSON()) - metersBetween(b, c0.toJSON())).slice(0, 1500);
     spots = spots.filter((s) => s.source !== "google").concat(oldNear, google);
     render();
+    addServiceAreas(); // service areas matched to Google places were just dropped with the old results: put back the ones not found again
     return { google, hidden, closed, garages };
 }
 
@@ -2093,7 +2120,8 @@ async function showDetail(s) {
       detailCache.set(s.placeId, d);
     }
     if (seq !== detailSeq) return; // a newer tap took over
-    if (s.nameless && d.name) { s.name = d.name; s.nameless = false; head.textContent = d.name; if (!s.url && d.url) { s.url = d.url; act("Google Maps", d.url, ""); } }
+    if (s.nameless && d.name) { s.name = d.name; s.nameless = false; head.textContent = d.name; }
+    if (!s.url && d.url) { s.url = d.url; act("Google Maps", d.url, ""); } // e.g. service areas from the built-in list
     Object.assign(s, { rating: d.rating, count: d.count, open: d.open, toilet: d.toilet, website: s.website || d.website });
     if (d.toilet === true) { googleToilet.add(s.id); markFavs(); }
     meta.textContent = metaText(d.rating, d.count, true);
