@@ -119,6 +119,7 @@
   /* small note under the search bar and filter chips (not over them); Undo stays tappable */
   #toast { justify-self: start; display: flex; gap: 8px; align-items: center; max-width: 100%; padding: 4px 6px 4px 12px; border-radius: 14px; background: var(--panel); color: var(--text); box-shadow: var(--float); font-size: 12px; pointer-events: auto; }
   #toast button { padding: 3px 10px; font-size: 12px; }
+  @media (min-width: 761px) { #toast { position: fixed; left: 372px; top: 12px; z-index: 200; } } /* wide screens: top-left corner of the map */
   #toast[hidden] { display: none; }
   #detail .favbtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
   #detail .favbtn.on { color: #f59f00; border-color: #f59f00; }
