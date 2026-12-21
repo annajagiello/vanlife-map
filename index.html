@@ -121,7 +121,9 @@
   #toast button { padding: 3px 10px; font-size: 12px; }
   #toast.ok { background: var(--accent); color: #fff; padding: 7px 7px 7px 9px; gap: 9px; border-radius: 16px; box-shadow: 0 4px 14px rgba(15,118,110,.4); }
   #toast.ok .tick { flex: none; width: 24px; height: 24px; border-radius: 50%; background: #fff; color: var(--accent); display: grid; place-items: center; font-size: 13px; font-weight: 700; }
-  #toast.ok .txt { display: grid; line-height: 1.25; min-width: 0; }
+  #toast .txt { display: grid; line-height: 1.25; min-width: 0; }
+  #toast.err { padding: 7px 12px 7px 9px; gap: 9px; border-radius: 16px; }
+  #toast.err .tick { flex: none; width: 24px; height: 24px; border-radius: 50%; background: #e03131; color: #fff; display: grid; place-items: center; font-size: 14px; font-weight: 700; }
   #toast.ok .t1 { font-size: 11px; opacity: .9; }
   #toast.ok .t2 { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   #toast.ok button { flex: none; background: #fff; color: var(--accent); border: 0; }
@@ -513,7 +515,7 @@ function setStatus(t, keepExtra) { statusMain = t; if (!keepExtra) statusExtra =
 function setExtra(t) { statusExtra = t; paintStatus(); }
 
 // Google calls this when the key is rejected (wrong referrer, API not allowed, billing off).
-window.gm_authFailure = () => setStatus("Google rejected the key (referrer, API restriction or billing). See the browser console for details.");
+window.gm_authFailure = () => oops("Google rejected the map key (referrer, API restriction or billing)");
 
 function loadMaps(key) {
   return new Promise((resolve, reject) => {
@@ -566,11 +568,11 @@ async function init() {
     map.addListener("click", () => setSheet(false)); // tap the map to close the mobile settings sheet
     map.addListener("idle", () => store.set("last_view", JSON.stringify({ center: map.getCenter().toJSON(), zoom: map.getZoom() })));
     $("tools").hidden = false;
-    setStatus("Pan or zoom to an area, then press Search.");
+    setStatus("");
     if (store.get("onboarded") || session) { locate(); watchVisits(); }
     else showOnboarding(); // first launch: welcome, sign in, then ask for location
   } catch (e) {
-    setStatus(e.message + ". Check the key, then reload.");
+    setStatus(""); oops(e.message + ". Check the key, then reload.");
     $("keybox").hidden = false;
   }
 }
@@ -598,8 +600,8 @@ $("showVan").onchange = $("showParking").onchange = $("showCamping").onchange = 
 
 let meMarker;
 function locate() {
-  if (!navigator.geolocation) { setStatus("This browser can't share your location."); return; }
-  setStatus("Finding your location… allow it if the browser asks.");
+  if (!navigator.geolocation) { oops("This browser can't share your location."); return; }
+  setStatus("Finding your location…");
   let first = null; // the quick position (a recent one the device already has)
   const show = (pos, recentre) => {
     const here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
@@ -613,12 +615,9 @@ function locate() {
     return here;
   };
   const fail = (err) => {
-    const why = {
-      1: "Location is blocked for this page. Allow Location for this site in the browser or phone settings, then press 📍 again.",
-      2: "Your device could not work out a position. Check that Location Services is on for this browser. Some browsers (e.g. Brave) have none and will always fail.",
-      3: "Finding your location took too long. Press 📍 again.",
-    }[err.code] || err.message;
-    setStatus("Could not get your location. " + why + " (" + err.message + ") Or use the box above to go to a place.");
+    const why = { 1: "Allow location in the phone settings", 2: "Check that location is on", 3: "Took too long. Press 📍 again" }[err.code] || err.message;
+    setStatus("");
+    oops(["Location not available", why]);
     console.warn("Geolocation error", err.code, err.message);
   };
   const metres = (a, b) => metersBetween({ lat: a.coords.latitude, lng: a.coords.longitude }, { lat: b.coords.latitude, lng: b.coords.longitude });
@@ -626,15 +625,15 @@ function locate() {
   navigator.geolocation.getCurrentPosition((pos) => {
     first = pos;
     show(pos, true);
-    setStatus("Near you (refining…). Press Search to find spots here.");
+    setStatus("");
     $("search").click();
   }, () => { /* no recent position: the fresh one below handles it */ }, { enableHighAccuracy: false, timeout: 1500, maximumAge: 600000 });
   // 2) Fresh: if it differs from the quick one by more than 500 m, move there and search again.
   navigator.geolocation.getCurrentPosition((pos) => {
-    if (!first) { show(pos, true); setStatus("Zoomed to your location."); $("search").click(); return; }
+    if (!first) { show(pos, true); setStatus(""); $("search").click(); return; }
     show(pos, false);
     if (metres(first, pos) > 500) { show(pos, true); $("search").click(); }
-    setStatus("Zoomed to your location.", true);
+    if (/^Finding/.test(statusMain)) setStatus("", true);
   }, (err) => { if (!first) fail(err); }, { enableHighAccuracy: false, timeout: 15000, maximumAge: 0 });
 }
 $("locate").onclick = locate;
@@ -762,9 +761,9 @@ $("gotoBtn").onclick = async () => {
   if (!q) return;
   try {
     const { places } = await Place.searchByText({ textQuery: q, fields: ["location", "viewport"], maxResultCount: 1 });
-    if (!places.length) { setStatus("No place found for \"" + q + "\"."); return; }
+    if (!places.length) { oops("No place found for \u201c" + q + "\u201d"); return; }
     places[0].viewport ? map.fitBounds(places[0].viewport) : (map.setCenter(places[0].location), map.setZoom(10));
-  } catch (e) { setStatus("Error: " + e.message); }
+  } catch (e) { oops("Error: " + e.message); }
 };
 
 // Areas already searched in this session (memory only, nothing stored): the map skips a new search while the view lies
@@ -790,7 +789,7 @@ function autoSearch() {
     const b = map.getBounds(), z = map.getZoom();
     if (!b) return;
     if ($("search").disabled) { searchAgain = true; return; } // a search is running: check again as soon as it ends
-    if (z < AUTO_MIN_ZOOM) { if (!spots.length) setStatus("Zoom in to see spots (they load automatically from zoom " + AUTO_MIN_ZOOM + ")."); return; }
+    if (z < AUTO_MIN_ZOOM) { if (!spots.length) setStatus("Zoom in to see spots"); return; }
     // Moved: the view centre is more than a quarter of the searched span away from the last centre (a small nudge doesn't count).
     const c = b.getCenter(), lb = lastSearch?.bounds, lc = lb?.getCenter();
     const span = lb && lb.toSpan();
@@ -811,7 +810,7 @@ $("search").onclick = async () => {
   bumpStat("searches");
   $("search").disabled = true;
   const token = ++searchSeq;
-  setStatus("Searching…");
+  if (!/^\d/.test(statusMain)) setStatus(""); // no "Searching…": the pins just appear
   try {
     // A query returns at most 20 places. When it comes back full, search the four quarters of the view as well
     // (one level only, so a search stays at most 5 requests per query).
@@ -847,7 +846,7 @@ $("search").onclick = async () => {
     // Public toilets and shops (map only).
     loadPois(bounds);
   } catch (e) {
-    setStatus("Error: " + e.message);
+    oops("Search failed: " + e.message);
   } finally {
     $("search").disabled = false;
     if (searchAgain) { searchAgain = false; autoSearch(); } // the map moved while this search ran
@@ -1669,7 +1668,7 @@ function commentsBox(s) {
       const r = await api("/api/community/comment", { method: "PUT", body: JSON.stringify({ place: s.id, text }) }).catch(() => null);
       post.disabled = false;
       if (r && r.ok) { ta.value = ""; track("comment"); paint(); }
-      else toast("Could not post: " + (r ? (await r.json().catch(() => ({}))).error || "HTTP " + r.status : "no connection"));
+      else oops("Could not post: " + (r ? (await r.json().catch(() => ({}))).error || "HTTP " + r.status : "no connection"));
     };
     const row = el("div", null, "row"); row.append(post);
     box.append(ta, row);
@@ -1777,7 +1776,7 @@ function checkDwell() {
   openedAt = 0; // one mark per opening
   setVisited(best, true, true);
   track("mark_autoVisited"); // a count only: which place it was is not sent
-  toast(["Marked as visited", best.name || "this place"], () => { setVisited(best, false); track("mark_autoUndone"); });
+  done(["Marked as visited", best.name || "this place"], () => { setVisited(best, false); track("mark_autoUndone"); });
 }
 function watchVisits() {
   if (!navigator.geolocation) return;
@@ -1788,20 +1787,23 @@ function watchVisits() {
   }, () => {}, { enableHighAccuracy: false, maximumAge: 60000, timeout: 60000 });
 }
 let toastTimer = null;
-// text: one line, or [title, subtitle] for the teal "done" style with a tick (e.g. marked as visited).
-function toast(text, undo) {
+// One place for short messages, in three styles: done(…) teal with a tick, oops(…) white with a red "!", toast(…) a plain tip.
+// text: one line, or [label, name] for two lines (label small, name bold).
+function toast(text, undo, kind) {
   const t = $("toast");
-  t.classList.toggle("ok", Array.isArray(text));
-  if (Array.isArray(text)) {
-    const words = el("span", null, "txt");
-    words.append(el("span", text[0], "t1"), el("strong", text[1], "t2"));
-    t.replaceChildren(el("span", "✓", "tick"), words);
-  } else t.replaceChildren(el("span", text));
+  t.classList.toggle("ok", kind === "ok");
+  t.classList.toggle("err", kind === "err");
+  const words = el("span", null, "txt");
+  if (Array.isArray(text)) words.append(el("span", text[0], "t1"), el("strong", text[1], "t2"));
+  else words.append(el("span", text));
+  t.replaceChildren(...(kind === "ok" ? [el("span", "✓", "tick")] : kind === "err" ? [el("span", "!", "tick")] : []), words);
   if (undo) { const b = el("button", "Undo"); b.onclick = () => { undo(); t.hidden = true; }; t.append(b); }
   t.hidden = false;
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => (t.hidden = true), 8000);
+  toastTimer = setTimeout(() => (t.hidden = true), kind === "err" ? 12000 : 8000);
 }
+const done = (text, undo) => toast(text, undo, "ok");
+const oops = (text) => toast(text, null, "err");
 $("autoVisit").checked = store.get("auto_visit") !== "0";
 $("autoVisit").addEventListener("change", () => store.set("auto_visit", $("autoVisit").checked ? "1" : "0"));
 
@@ -2368,20 +2370,20 @@ async function restoreMine() {
     const { updated, created, ...rest } = x;
     mySpots.set(x.id, { ...rest, source: "user", shared: true, at: created || updated }); restored++;
   }
-  if (restored) { saveMySpots(); if (map) syncMySpotsIntoMap(); toast(restored + (restored === 1 ? " of your spots was" : " of your spots were") + " restored from your account"); }
+  if (restored) { saveMySpots(); if (map) syncMySpotsIntoMap(); done(["Restored from your account", restored + (restored === 1 ? " spot" : " spots")]); }
 }
 function onGoogleCredential(resp) {
   api("/api/login", { method: "POST", body: JSON.stringify({ credential: resp.credential }) })
     .then(async (r) => {
       const j = await r.json().catch(() => ({}));
-      if (!r.ok) { toast("Sign-in failed: " + (j.error || "HTTP " + r.status)); return; }
+      if (!r.ok) { oops("Sign-in failed: " + (j.error || "HTTP " + r.status)); return; }
       session = j.session; acctName = j.name || "";
       store.set("session", session); store.set("acct_name", acctName);
-      toast("Signed in" + (acctName ? " as " + acctName : ""));
+      done(acctName ? ["Signed in", acctName] : "Signed in");
       if (onboardStep === 2) { onboardStep = 3; paintOnboarding(); }
       syncAccount(true);
     })
-    .catch((e) => toast("Sign-in failed: " + e.message));
+    .catch((e) => oops("Sign-in failed: " + e.message));
 }
 function signedOut() { session = ""; store.set("session", ""); store.set("acct_name", ""); paintAcct(); }
 let gsiState = "";
@@ -2416,8 +2418,8 @@ function paintAcct() {
   del.onclick = async () => {
     if (!armed) { armed = true; del.textContent = "Tap again to delete everything"; setTimeout(() => { armed = false; del.textContent = "Delete my account and data"; }, 5000); return; }
     const r = await api("/api/account", { method: "DELETE" }).catch(() => null);
-    if (r && r.ok) { signedOut(); toast("Account and its saved data deleted. This device keeps its own copy."); }
-    else toast("Could not delete the account. Try again.");
+    if (r && r.ok) { signedOut(); done(["Account deleted", "This device keeps its own copy"]); }
+    else oops("Could not delete the account. Try again.");
   };
   row.append(out, del);
   box.append(row);
@@ -2467,15 +2469,15 @@ async function loadCommunityNotes() {
 }
 async function shareSpot(sp) {
   const r = await api("/api/community/spot", { method: "PUT", body: JSON.stringify({ id: sp.id, kind: sp.kind, name: sp.name, note: sp.note, lat: sp.lat, lng: sp.lng }) }).catch(() => null);
-  if (r && !r.ok) toast("Could not share the spot: " + ((await r.json().catch(() => ({}))).error || "HTTP " + r.status));
+  if (r && !r.ok) oops("Could not share the spot: " + ((await r.json().catch(() => ({}))).error || "HTTP " + r.status));
 }
 async function unshareSpot(sp) {
   const r = await api("/api/community/spot?id=" + encodeURIComponent(sp.id), { method: "DELETE" }).catch(() => null);
-  if (!r || !r.ok) toast("Could not remove the spot from the shared list yet; it will be retried.");
+  if (!r || !r.ok) console.warn("Unshare failed; retried on the next sync"); // fixes itself, so no message
 }
 async function shareNote(place, key, on) {
   const r = await api("/api/community/note", { method: "PUT", body: JSON.stringify({ place, key, on }) }).catch(() => null);
-  if (r && !r.ok) toast("Could not share the note: " + ((await r.json().catch(() => ({}))).error || "HTTP " + r.status));
+  if (r && !r.ok) oops("Could not share the note: " + ((await r.json().catch(() => ({}))).error || "HTTP " + r.status));
 }
 // When you sign in, what you already have on this device is shared once: your spots (unless set to private) and your notes.
 async function publishExisting() {
