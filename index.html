@@ -2059,7 +2059,8 @@ async function showDetail(s) {
   if (s.source !== "community" && s.source !== "user") box.append(commentsBox(s)); // shared and own spots: after their own info
   if (s.source === "community") { // a spot another user shared
     if (s.note) box.append(el("p", s.note));
-    box.append(el("div", "👥 Shared by another user" + (s.updated ? ", updated " + new Date(s.updated).toLocaleDateString() : ""), "meta"));
+    const day = (t) => new Date(t).toLocaleDateString();
+    box.append(el("div", "👥 Shared by another user" + (s.created ? " · added " + day(s.created) : "") + (s.updated && (!s.created || day(s.updated) !== day(s.created)) ? ", updated " + day(s.updated) : ""), "meta"));
     box.append(reportRow(s.id));
     box.append(commentsBox(s));
     return;
@@ -2351,8 +2352,8 @@ async function restoreMine() {
   for (const x of (await r.json()).spots) {
     if (mySpots.has(x.id)) continue;
     if (deletedMine.has(x.id)) { unshareSpot(x); continue; } // deleted on this device: finish removing it on the server
-    const { updated, ...rest } = x;
-    mySpots.set(x.id, { ...rest, source: "user", shared: true, at: updated }); restored++;
+    const { updated, created, ...rest } = x;
+    mySpots.set(x.id, { ...rest, source: "user", shared: true, at: created || updated }); restored++;
   }
   if (restored) { saveMySpots(); if (map) syncMySpotsIntoMap(); toast(restored + (restored === 1 ? " of your spots was" : " of your spots were") + " restored from your account"); }
 }
@@ -2422,8 +2423,8 @@ async function loadCommunity(bounds) {
       if (mySpots.has(x.id)) continue;
       if (deletedMine.has(x.id)) { if (x.mine && session) unshareSpot(x); continue; } // you deleted it: finish removing it
       if (x.mine) { // one of your own shared spots that this device lost: take it back as yours
-        const { mine, updated, ...rest } = x;
-        mySpots.set(x.id, { ...rest, source: "user", shared: true, at: updated }); restored++;
+        const { mine, updated, created, ...rest } = x;
+        mySpots.set(x.id, { ...rest, source: "user", shared: true, at: created || updated }); restored++;
         continue;
       }
       communitySpots.set(x.id, { ...x, source: "community" });

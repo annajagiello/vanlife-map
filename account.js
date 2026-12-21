@@ -100,7 +100,7 @@ export async function handleAccount(request, env, path) {
     const q = new URL(request.url).searchParams, [s0, w0, n0, e0] = ["s", "w", "n", "e"].map((k) => Number(q.get(k)));
     if (![s0, w0, n0, e0].every(Number.isFinite) || n0 - s0 > 3 || e0 - w0 > 3) return json(request, { error: "area too large" }, 400);
     const me = await sessionSub(request, db);
-    const { results } = await db.prepare("SELECT id, kind, name, note, lat, lng, updated, sub FROM shared_spots WHERE lat BETWEEN ? AND ? AND lng BETWEEN ? AND ? LIMIT 1000").bind(s0, n0, w0, e0).all();
+    const { results } = await db.prepare("SELECT id, kind, name, note, lat, lng, created, updated, sub FROM shared_spots WHERE lat BETWEEN ? AND ? AND lng BETWEEN ? AND ? LIMIT 1000").bind(s0, n0, w0, e0).all();
     return json(request, { spots: results.map(({ sub: owner, ...r }) => ({ ...r, mine: owner === me })) });
   }
   if (path === "/api/community/notes" && request.method === "POST") {
@@ -138,7 +138,7 @@ export async function handleAccount(request, env, path) {
     return json(request, { error: "sharing is turned off for this account after reports" }, 403);
 
   if (path === "/api/community/mine" && request.method === "GET") { // all spots this account shared (to restore them on a device)
-    const { results } = await db.prepare("SELECT id, kind, name, note, lat, lng, updated FROM shared_spots WHERE sub = ? LIMIT 2000").bind(sub).all();
+    const { results } = await db.prepare("SELECT id, kind, name, note, lat, lng, created, updated FROM shared_spots WHERE sub = ? LIMIT 2000").bind(sub).all();
     return json(request, { spots: results });
   }
   if (path === "/api/community/spot" && request.method === "PUT") {
