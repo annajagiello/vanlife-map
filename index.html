@@ -2387,6 +2387,30 @@ function onGoogleCredential(resp) {
 }
 function signedOut() { session = ""; store.set("session", ""); store.set("acct_name", ""); paintAcct(); }
 let gsiState = "";
+// In the Android app (its own web engine) Google's web sign-in is blocked, so the app signs in with Android's account
+// picker and hands the same kind of Google ID token back here.
+const ANDROID_APP = !!window.VanlifeAndroid;
+window.onNativeGoogleSignIn = (token, error) => {
+  document.querySelectorAll(".gbtn").forEach((b) => (b.disabled = false));
+  if (token) onGoogleCredential({ credential: token });
+  else if (error && error !== "cancelled") oops(["Sign-in failed", error]);
+};
+function googleButton(box, big) {
+  if (ANDROID_APP) {
+    const b = el("button", "Sign in with Google", big ? "primary gbtn" : "gbtn");
+    b.onclick = () => { b.disabled = true; window.VanlifeAndroid.signIn(); setTimeout(() => (b.disabled = false), 15000); };
+    box.append(b);
+    return;
+  }
+  if (gsiState === "ready") google.accounts.id.renderButton(box, big ? { theme: "filled_blue", size: "large", text: "signin_with", shape: "pill" } : { theme: "outline", size: "medium", text: "signin_with" });
+  else loadGsi();
+}
+// The Android app's Back button: close what is open first (spot card, settings), else let the app go back or close.
+window.vanlifeBack = () => {
+  if (!$("detail").hidden) { $("detail").hidden = true; return true; }
+  if ($("more").classList.contains("open")) { setSheet(false); return true; }
+  return false;
+};
 function loadGsi() {
   if (gsiState) return;
   gsiState = "loading";
@@ -2404,8 +2428,7 @@ function paintAcct() {
     box.append(el("div", "Sign in to keep favourites, visited and hidden places and your settings on all your devices. Only an anonymous account number is stored, no email.", "meta"));
     const btn = el("div");
     box.append(btn);
-    if (gsiState === "ready") google.accounts.id.renderButton(btn, { theme: "outline", size: "medium", text: "signin_with" });
-    else loadGsi();
+    googleButton(btn, false);
     return;
   }
   const synced = Number(store.get("synced_at")) || 0;
@@ -2508,8 +2531,7 @@ function paintOnboarding() {
     const skip = el("button", "Continue without account", "skip");
     skip.onclick = () => { onboardStep = 3; paintOnboarding(); };
     card.append(el("h2", "Keep your places"), el("p", "Sign in with Google to keep your favourites, visited and hidden places on all your devices. You can also do this later in Settings."), btn, skip);
-    if (gsiState === "ready") google.accounts.id.renderButton(btn, { theme: "filled_blue", size: "large", text: "signin_with", shape: "pill" });
-    else loadGsi();
+    googleButton(btn, true);
   } else {
     const allow = el("button", "Allow location", "primary");
     allow.onclick = () => { finishOnboarding(); locate(); watchVisits(); };
