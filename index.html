@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#0f766e">
+<meta name="color-scheme" content="light">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap">
@@ -18,9 +19,7 @@
     --bg: #fafaf7; --panel: #ffffff; --text: #1d2420; --muted: #66706a; --line: #dfe3dc;
     --google: #1a73e8; --p4n: #d9480f; --accent: #0f766e;
   }
-  @media (prefers-color-scheme: dark) {
-    :root { --bg: #141815; --panel: #1c211e; --text: #e8ece8; --muted: #9aa49d; --line: #2c342f; --accent: #1a9488; }
-  }
+  :root { color-scheme: light; } /* always light, like the Google map, even when the phone is in dark mode */
   * { box-sizing: border-box; }
   body { margin: 0; font: 13.5px/1.45 Poppins, system-ui, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: grid; grid-template-columns: 360px 1fr; }
   aside { background: var(--panel); border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
@@ -117,7 +116,9 @@
   #onboard .dots { display: flex; gap: 6px; }
   #onboard .dots span { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
   #onboard .dots span.on { background: var(--accent); }
-  #toast { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); z-index: 200; display: flex; gap: 10px; align-items: center; max-width: calc(100% - 24px); padding: 8px 12px; border-radius: 10px; background: var(--panel); color: var(--text); border: 1px solid var(--line); box-shadow: 0 2px 10px rgba(0,0,0,.45); font-size: 13px; }
+  /* small note under the search bar and filter chips (not over them); Undo stays tappable */
+  #toast { justify-self: start; display: flex; gap: 8px; align-items: center; max-width: 100%; padding: 4px 6px 4px 12px; border-radius: 14px; background: var(--panel); color: var(--text); box-shadow: var(--float); font-size: 12px; pointer-events: auto; }
+  #toast button { padding: 3px 10px; font-size: 12px; }
   #toast[hidden] { display: none; }
   #detail .favbtn svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
   #detail .favbtn.on { color: #f59f00; border-color: #f59f00; }
@@ -193,7 +194,6 @@
 
   /* ---- Floating design: full-screen map, floating controls, bottom sheets. Panels are solid, for reading in daylight. ---- */
   :root { --accent: #0f766e; --soft: #eef2ee; --float: 0 4px 16px rgba(20,30,25,.18); }
-  @media (prefers-color-scheme: dark) { :root { --accent: #1a9488; --soft: #28302b; --float: 0 4px 18px rgba(0,0,0,.5); } }
   button { border-radius: 20px; background: var(--soft); border-color: transparent; font-weight: 600; }
   button.primary { background: var(--accent); }
   input[type=text], input[type=password], input[type=number] { border-radius: 12px; }
@@ -274,7 +274,7 @@
   @media (max-width: 760px) {
     body { grid-template-rows: minmax(0, 1fr); }
     aside, body.nopanel aside { display: block; position: fixed; left: 0; right: 0; top: 0; z-index: 20; background: transparent; border: 0; padding: calc(10px + env(safe-area-inset-top)) 10px 0; pointer-events: none; }
-    body.nopanel aside .controls > *:not(#tools), body.nopanel #tools > .row:first-child, body.nopanel #chips, body.nopanel #status { display: none; }
+    body.nopanel aside .controls > *:not(#tools):not(#toast), body.nopanel #tools > .row:first-child, body.nopanel #chips, body.nopanel #status { display: none; }
     .controls { padding: 0; border: 0; gap: 8px; touch-action: none; grid-template-columns: minmax(0, 1fr); }
     #tools { min-width: 0; }
     .controls > * { pointer-events: auto; }
@@ -378,10 +378,10 @@
       </div>
     </div>
     <div id="status"></div>
+    <div id="toast" hidden></div>
   </div>
   <ul id="list"></ul>
 </aside>
-<div id="toast" hidden></div>
 <div id="onboard" hidden></div>
 <div id="panelHandle" aria-label="Show controls: swipe down or tap"></div>
 <div id="mapwrap"><div id="map"></div><div id="lezCredit" hidden>Zones &amp; ZTL gates © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></div><button id="satBtn" aria-label="Satellite view" title="Satellite view" aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 5-9 5-9-5zM3 14l9 5 9-5"/></svg></button><button id="layersBtn" aria-label="Weather map" title="Weather map"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3"/><path d="M9 1.8v1.4M2.8 8h1.4M4.6 3.6l1 1M13.4 3.6l-1 1M8.5 20h9a3.6 3.6 0 000-7.2 5 5 0 00-9.6 1.4A3 3 0 008.5 20z"/></svg></button><button id="addBtn" aria-label="Add a spot" title="Add a spot">+</button><div id="addCross" hidden>📍</div><div id="addBar" hidden></div><button id="locBtn" aria-label="Show my location" title="Show my location"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.2"/><circle cx="12" cy="12" r="7.5" fill="none" stroke-width="2"/><path d="M12 1.5v3.5M12 19v3.5M1.5 12H5M19 12h3.5" stroke-width="2"/></svg></button><button id="fsBtn" aria-label="Full screen" title="Full screen">⛶</button><div id="wxbar" hidden><div id="mapDays"></div><div id="mapMode"></div></div><div id="legend" hidden></div><div id="detail" hidden></div></div>
