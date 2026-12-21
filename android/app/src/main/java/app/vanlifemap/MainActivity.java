@@ -223,7 +223,12 @@ public class MainActivity extends Activity {
 
                     @Override
                     public void onError(GetCredentialException e) {
-                        deliver(null, e instanceof GetCredentialCancellationException ? "cancelled" : String.valueOf(e.getMessage()));
+                        // Google also reports setup problems (e.g. "[16] Account reauth failed" for an
+                        // unregistered signing key) as cancellations, so only a real user cancel stays silent.
+                        String msg = String.valueOf(e.getMessage());
+                        boolean userCancel = e instanceof GetCredentialCancellationException
+                                && !msg.matches(".*\\[\\d+\\].*");
+                        deliver(null, userCancel ? "cancelled" : msg);
                     }
                 });
     }
