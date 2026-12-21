@@ -15,7 +15,9 @@ const ASSET_LINKS = [{
     package_name: "app.vanlifemap",
     sha256_cert_fingerprints: [
       "6B:DB:07:AA:E7:DF:40:71:3C:3C:30:C9:18:CB:3C:17:9D:42:09:F6:1D:50:85:55:61:C0:BF:63:BC:5C:FF:7E", // upload key (PWABuilder, 15-12-2026)
-      "EE:60:8C:70:D5:17:B9:8C:C3:61:96:F6:70:B6:5B:B0:2C:A0:89:C8:4B:0D:03:A5:16:F6:98:AA:67:51:70:52", // Play App Signing key (what users install)
+      "9B:34:38:96:89:CC:D0:04:03:16:D0:EA:E8:1D:08:70:7F:60:2E:FF:3E:EA:39:9D:2E:A4:2B:32:A7:38:FF:5F", // Play App Signing key, from Play Console's own assetlinks snippet (what users install)
+      "DB:38:FC:00:DE:70:1F:B6:D0:A2:E6:51:5D:A7:1C:F0:DC:51:97:9B:C5:71:6F:60:CC:8B:B0:CA:2D:B2:5A:C1", // Play App Signing, post-quantum key (beta)
+      "EE:60:8C:70:D5:17:B9:8C:C3:61:96:F6:70:B6:5B:B0:2C:A0:89:C8:4B:0D:03:A5:16:F6:98:AA:67:51:70:52", // copied 16-12-2026 from the App signing page; kept in case it is in use
     ],
   },
 }];
