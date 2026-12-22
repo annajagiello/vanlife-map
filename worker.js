@@ -5,6 +5,7 @@
 
 import { handleAccount } from "./account.js";
 import { handleStats } from "./stats.js";
+import { handlePlaces } from "./places.js";
 
 const UA = "vanlife-map/1.0 github.com/annajagiello/vanlife-map";
 const KEEP_MS = 3 * 60 * 60 * 1000;
@@ -27,6 +28,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     if (url.pathname === "/api/weather") return weather(url, ctx);
+    if (url.pathname === "/api/places/geo") return handlePlaces(request, env);
     if (url.pathname === "/api/event" || url.pathname === "/api/stats" || url.pathname === "/api/stats/remove" || url.pathname === "/api/stats/remove-author") return handleStats(request, env, url.pathname);
     // The app's built-in Google Maps key comes from the MAPS_KEY secret in Cloudflare, so it is not in the public repo.
     // It is still visible to anyone using the app (maps keys always are); its website restriction and quotas protect it.

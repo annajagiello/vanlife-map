@@ -6,5 +6,6 @@ wrangler.jsonc
 worker.js
 account.js
 stats.js
+places.js
 tools
 android
