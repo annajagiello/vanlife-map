@@ -596,7 +596,12 @@ $("showToilets").onchange = () => {
   if (!$("detail").hidden && curSpot?.source === "toilet") $("detail").hidden = true;
 };
 // Ticking a kind that wasn't searched yet needs a fresh search; unticking just hides it.
-$("showVan").onchange = $("showParking").onchange = $("showCamping").onchange = (e) => { render(); if (e.target.checked) $("search").click(); };
+$("showVan").onchange = $("showParking").onchange = $("showCamping").onchange = (e) => {
+  render();
+  if (!e.target.checked) return;
+  if ($("search").disabled) forceSearch = true; // a search is running: search the new kind as soon as it ends
+  else $("search").click();
+};
 
 let meMarker;
 function locate() {
@@ -781,7 +786,7 @@ function coveredNow(b, z) {
 // Auto-search: after the map settles, search again when the view moved a quarter of a screen or more, or zoomed in a level or more.
 // Each search is several Places requests (billed), so it only runs from zoom AUTO_MIN_ZOOM and after a 1.2 s pause.
 const AUTO_MIN_ZOOM = 8; // zoomed further out, Google's 20-results-per-query limit makes a search show too little to be useful
-let lastSearch = null, autoTimer = null, searchAgain = false;
+let lastSearch = null, autoTimer = null, searchAgain = false, forceSearch = false;
 function autoSearch() {
   clearTimeout(autoTimer);
   if (!map) return;
@@ -849,6 +854,7 @@ $("search").onclick = async () => {
     oops("Search failed: " + e.message);
   } finally {
     $("search").disabled = false;
+    if (forceSearch) { forceSearch = false; searchAgain = false; setTimeout(() => $("search").click(), 0); } // a kind was ticked while this search ran
     if (searchAgain) { searchAgain = false; autoSearch(); } // the map moved while this search ran
   }
 };
@@ -1524,6 +1530,8 @@ for (let i = 0; i < 7; i++) {
   $("mapMode").append(b);
 });
 
+// Where pins overlap, campsites and van stops stay on top of ordinary car parks.
+const pinZ = (kind) => (kind === "camping" ? 30 : kind === "parking" ? 10 : 20);
 function render() {
   // Pins already on the map stay as they are (no flicker, no rebuilding hundreds of markers); only new ones are added and
   // ones that are no longer shown are removed.
@@ -1548,7 +1556,7 @@ function render() {
       if (lat !== s.lat || lng !== s.lng || old.title !== s.name || old.content.dataset.glyph !== (KINDS[s.kind]?.glyph || "")) { old.map = null; markers.delete(s.id); }
     }
     if (!markers.has(s.id)) {
-      const m = new AdvancedMarkerElement({ map, position: { lat: s.lat, lng: s.lng }, title: s.name, content: pin(s.source, s.name, s.kind, s.id) });
+      const m = new AdvancedMarkerElement({ map, position: { lat: s.lat, lng: s.lng }, title: s.name, content: pin(s.source, s.name, s.kind, s.id), zIndex: pinZ(s.kind) });
       if (s.source === "user") m.content.classList.add("mine"); // classes kept for styling hooks; no ring (see the card for who added it)
       if (s.source === "community") m.content.classList.add("shared");
       m.addListener("click", () => select(s.id, false));
@@ -1602,7 +1610,7 @@ function select(id, pan) {
   markers.forEach((m, mid) => {
     const on = mid === id;
     m.content.classList.toggle("sel", on);
-    m.zIndex = on ? 1000 : 0;
+    m.zIndex = on ? 1000 : pinZ(spots.find((x) => x.id === mid)?.kind);
   });
   const s = spots.find((x) => x.id === id);
   if (pan && s) {
