@@ -43,7 +43,7 @@ export async function handlePlaces(request, env) {
   }
 
   let missing = ids.filter((id) => !geo[id]);
-  let left = 0;
+  let left;
   if (missing.length && env.PLACES_SERVER_KEY) {
     const day = new Date(now).toISOString().slice(0, 10);
     const used = (await db.prepare("SELECT n FROM place_lookups WHERE day = ?").bind(day).first())?.n || 0;
@@ -62,9 +62,8 @@ export async function handlePlaces(request, env) {
       if (rows.length) await db.batch(rows.map(([id, lat, lng]) => db.prepare("INSERT INTO place_geo (id, lat, lng, at) VALUES (?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET lat = excluded.lat, lng = excluded.lng, at = excluded.at").bind(id, lat, lng, now)));
       for (const [id, lat, lng] of rows) geo[id] = [lat, lng, now];
     }
-    missing = ids.filter((id) => !geo[id]);
-    left = missing.length; // still unknown: over this call's or today's limit (the app asks again later)
   }
+  left = ids.filter((id) => !geo[id]).length; // still unknown: no key, or over this call's or today's limit (the app asks again later)
   // Now and then, delete coordinates older than 30 days, as the terms require.
   if (Math.random() < 0.02) await db.prepare("DELETE FROM place_geo WHERE at <= ?").bind(fresh).run();
   return json({ geo, left });
