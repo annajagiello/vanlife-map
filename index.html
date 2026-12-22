@@ -421,16 +421,19 @@ function markChanged() {
 // Search fields stay in Google's "Pro" billing level (5,000 free requests a month instead of 1,000). Ratings, opening hours,
 // website and toilet info are Enterprise / Atmosphere fields, so they are loaded only when a pin's card is opened (DETAIL_FIELDS).
 const FIELDS = ["id", "displayName", "location", "formattedAddress", "googleMapsURI", "types", "primaryType", "primaryTypeDisplayName", "businessStatus"];
-const DETAIL_FIELDS = ["editorialSummary", "reviews", "rating", "userRatingCount", "regularOpeningHours", "currentOpeningHours", "utcOffsetMinutes", "websiteURI", "hasRestroom", "displayName", "googleMapsURI"];
+const DETAIL_FIELDS = ["editorialSummary", "reviews", "rating", "userRatingCount", "regularOpeningHours", "currentOpeningHours", "utcOffsetMinutes", "websiteURI", "hasRestroom", "displayName", "googleMapsURI", "businessStatus"];
 
 // Every search runs all three; spots are told apart by their label, not filtered by the user.
+// Searches are "IDs only" (free at Google, no monthly limit) with a strict type filter, so the query a place came back for
+// is its category: nothing about the place has to be loaded or stored to draw its pin. Names come with the card.
 const SEARCHES = [
-  { textQuery: "campsite", includedType: "campground" },
-  { textQuery: "motorhome stopover aire", includedType: "rv_park" },
-  { textQuery: "campervan parking", includedType: "parking" },
-  { textQuery: "rest area", includedType: "rest_stop" },
-  { textQuery: "public parking", includedType: "parking" }, // ordinary car parks: "campervan parking" alone misses many
+  { textQuery: "campsite", includedType: "campground", kind: "camping" },
+  { textQuery: "motorhome stopover aire", includedType: "rv_park", kind: "rv" },
+  { textQuery: "campervan parking", includedType: "parking", kind: "parking" },
+  { textQuery: "rest area", includedType: "rest_stop", kind: "reststop" },
+  { textQuery: "public parking", includedType: "parking", kind: "parking" }, // ordinary car parks: "campervan parking" alone misses many
 ];
+const KIND_RANK = ["camping", "rv", "reststop", "parking"]; // a place found by two searches takes the first of these
 // Car parks that Google files only as a "transportation service" are recognised by their name.
 const PARKING_NAME = /\b(parking|parcheggi[oa]?|parkplatz|parkeerplaats|aparcamiento|estacionamiento|stationnement|parque de estacionamento)\b/i;
 
@@ -497,7 +500,7 @@ function kindOf(p, via = []) {
   return { kind: "other", inferred: false };
 }
 
-let map, Place, AdvancedMarkerElement;
+let map, Place, AdvancedMarkerElement, mapsApiKey = "";
 let spots = [];            // {id, source, name, lat, lng, address, url, rating, count}
 const markers = new Map(); // id -> marker
 const toiletMarkers = { google: [] };
@@ -538,6 +541,7 @@ async function init() {
   let key = store.get("gmaps_key");
   if (!key) key = await fetch(API_BASE + "/api/config").then((r) => (r.ok ? r.json() : {})).then((j) => j.mapsKey || "").catch(() => "");
   if (!key) { $("keybox").hidden = false; return; }
+  mapsApiKey = key;
   $("keybox").hidden = true;
   try {
     await loadMaps(key);
@@ -806,6 +810,51 @@ function autoSearch() {
   }, 350);
 }
 
+// One "IDs only" text search (free at Google): up to 3 pages of 20, Google's maximum of 60 places.
+async function searchIds(q, b) {
+  const ne = b.getNorthEast(), sw = b.getSouthWest();
+  const body = { textQuery: q.textQuery, includedType: q.includedType, strictTypeFiltering: true, pageSize: 20,
+    locationRestriction: { rectangle: { low: { latitude: sw.lat(), longitude: sw.lng() }, high: { latitude: ne.lat(), longitude: ne.lng() } } } };
+  let ids = [], token = "";
+  for (let page = 0; page < 3; page++) {
+    bumpStat("requests");
+    const r = await fetch("https://places.googleapis.com/v1/places:searchText", { method: "POST", headers: { "Content-Type": "application/json", "X-Goog-Api-Key": mapsApiKey, "X-Goog-FieldMask": "places.id,nextPageToken" }, body: JSON.stringify(token ? { ...body, pageToken: token } : body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error?.message || "Google answered " + r.status);
+    ids = ids.concat((j.places || []).map((p) => p.id));
+    token = j.nextPageToken;
+    if (!token) break;
+  }
+  return ids;
+}
+
+// Coordinates of the places found. Google allows keeping them for 30 days (and nothing else but the place ID), so they are
+// kept on this device and on the server (shared by everyone, /api/places/geo) with the time they were looked up.
+const GEO_MS = 30 * 24 * 60 * 60 * 1000;
+let geoCache = {}, geoSaveTimer = null;
+try { geoCache = JSON.parse(store.get("place_geo") || "{}"); } catch {}
+async function placeCoords(ids) {
+  const now = Date.now(), out = new Map();
+  let missing = [];
+  for (const id of ids) { const g = geoCache[id]; if (g && now - g[2] < GEO_MS) out.set(id, g); else missing.push(id); }
+  for (let round = 0; missing.length && round < 8; round++) { // the server looks up at most 40 new places per call
+    const r = await fetch(API_BASE + "/api/places/geo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: missing.slice(0, 400) }) })
+      .then((x) => (x.ok ? x.json() : null)).catch(() => null);
+    if (!r) break;
+    let got = 0;
+    for (const [id, g] of Object.entries(r.geo || {})) { if (!out.has(id)) got++; geoCache[id] = g; out.set(id, g); }
+    missing = missing.filter((id) => !out.has(id));
+    if (!got) break; // the server's daily lookup limit is reached
+  }
+  clearTimeout(geoSaveTimer);
+  geoSaveTimer = setTimeout(() => {
+    const t = Date.now();
+    for (const k in geoCache) if (t - geoCache[k][2] >= GEO_MS) delete geoCache[k];
+    store.set("place_geo", JSON.stringify(geoCache));
+  }, 2000);
+  return { coords: out, missing: missing.length };
+}
+
 $("search").onclick = async () => {
   const queries = SEARCHES.filter((q) => (q.includedType === "campground" ? $("showCamping") : q.textQuery === "public parking" ? $("showParking") : $("showVan")).checked); // only search the kinds that are ticked
   const bounds = map.getBounds();
@@ -817,37 +866,32 @@ $("search").onclick = async () => {
   const token = ++searchSeq;
   if (!/^\d/.test(statusMain)) setStatus(""); // no "Searching…": the pins just appear
   try {
-    // A query returns at most 20 places. When it comes back full, search the four quarters of the view as well
-    // (one level only, so a search stays at most 5 requests per query).
+    // An "IDs only" query returns up to 60 places (3 pages). When it comes back full, search the four quarters of the view as
+    // well (one level only). These requests are free; only places never seen before cost a lookup (see placeCoords).
     let capped = false;
     const zoomedOut = map.getZoom() < 10;
-    const searchArea = async (q, b, depth, first) => {
-      const { places } = await Place.searchByText({ textQuery: q.textQuery, fields: FIELDS, locationRestriction: b, maxResultCount: 20 });
-      if (first) first(places); // show this query's first page straight away
-      if (places.length < 20) return places;
-      if (depth >= 1 || zoomedOut) { capped = true; return places; }
+    const searchArea = async (q, b, depth) => {
+      const ids = await searchIds(q, b);
+      if (ids.length < 60) return ids;
+      if (depth >= 1 || zoomedOut) { capped = true; return ids; }
       const ne = b.getNorthEast(), sw = b.getSouthWest(), c = b.getCenter();
       const quads = [
         { north: ne.lat(), south: c.lat(), east: ne.lng(), west: c.lng() }, { north: ne.lat(), south: c.lat(), east: c.lng(), west: sw.lng() },
         { north: c.lat(), south: sw.lat(), east: ne.lng(), west: c.lng() }, { north: c.lat(), south: sw.lat(), east: c.lng(), west: sw.lng() },
       ].map((o) => new globalThis.google.maps.LatLngBounds({ lat: o.south, lng: o.west }, { lat: o.north, lng: o.east }));
       const parts = await Promise.all(quads.map((qb) => searchArea(q, qb, depth + 1)));
-      return [...new Map([...places, ...parts.flat()].map((p) => [p.id, p])).values()];
+      return [...new Set([...ids, ...parts.flat()])];
     };
-    // Each query's first answer is put on the map as soon as it arrives; the quarter searches (dense areas) follow.
-    const early = queries.map(() => []);
-    const results = await Promise.all(queries.map((q, i) => searchArea(q, bounds, 0, (places) => {
-      if (token !== searchSeq) return;
-      early[i] = places;
-      showResults(early, queries, bounds);
-    })));
+    const results = await Promise.all(queries.map((q) => searchArea(q, bounds, 0)));
     if (token !== searchSeq) return;
-    const { google, hidden, closed, garages } = showResults(results, queries, bounds);
+    const { coords, missing } = await placeCoords([...new Set(results.flat())]);
+    if (token !== searchSeq) return;
+    const { google } = showResults(results, queries, bounds, coords);
     loadCommunity(bounds); // spots other users shared (your own server, no Google request)
     checkDwell(); // new results near you may mean you have arrived somewhere
-    covered.push({ b: bounds, zoom: lastSearch.zoom, layers: activeLayers(), capped, at: Date.now() });
+    covered.push({ b: bounds, zoom: lastSearch.zoom, layers: activeLayers(), capped: capped || missing > 0, at: Date.now() });
     if (covered.length > 40) covered.shift();
-    setStatus(google.length + " Google spots" + (hidden ? ", " + hidden + " other businesses hidden" : "") + (closed ? ", " + closed + " closed now hidden" : "") + (garages ? ", " + garages + " garages hidden" : "") + (capped ? " (very dense area: some spots may be missing, zoom in for more)" : "") + ".", true);
+    setStatus(google.length + " Google spots" + (missing ? " (" + missing + " more found, shown later today or tomorrow)" : "") + (capped ? " (very dense area: some spots may be missing, zoom in for more)" : "") + ".", true);
     // Public toilets and shops (map only).
     loadPois(bounds);
   } catch (e) {
@@ -859,34 +903,26 @@ $("search").onclick = async () => {
   }
 };
 
-// Turns search answers (one list per query) into spots and puts them on the map; called with partial and with final answers.
-function showResults(results, queries, bounds) {
-    const byId = new Map();
-    const via = new Map(); // place id -> place types of the queries that returned it
-    results.forEach((places, i) => places.forEach((p) => {
-      byId.set(p.id, p);
-      via.set(p.id, [...(via.get(p.id) || []), queries[i].includedType]);
+// Turns search answers (one list of place IDs per query) into spots and puts them on the map. Each place gets the category
+// of the query that found it and a placeholder name; its real name is loaded when its card is opened.
+function showResults(results, queries, bounds, coords) {
+    const kindOf = new Map(); // place id -> kind
+    results.forEach((ids, i) => ids.forEach((id) => {
+      const k = queries[i].kind, had = kindOf.get(id);
+      if (!had || KIND_RANK.indexOf(k) < KIND_RANK.indexOf(had)) kindOf.set(id, k);
     }));
-    // Opening hours are not part of the search any more (cost), so "open now" is shown in the card, not filtered here.
-    const openNow = new Map();
-    let hidden = 0, closed = 0, garages = 0;
-    const google = [...byId.values()]
-      .filter((p) => !isGarage(p, kindOf(p, via.get(p.id)).kind) || (garages++, false))
-      .filter((p) => kindOf(p, via.get(p.id)).kind !== "other" || (hidden++, false))
-      .filter((p) => !(p.businessStatus && p.businessStatus !== "OPERATIONAL") && openNow.get(p.id) !== false || (closed++, false))
-      .map((p) => ({
-        kind: kindOf(p, via.get(p.id)).kind, inferred: kindOf(p, via.get(p.id)).inferred, typeName: p.primaryTypeDisplayName || "", primaryType: p.primaryType || "",
-        open: openNow.get(p.id), id: "g:" + p.id, placeId: p.id, source: "google", name: p.displayName, lat: p.location.lat(), lng: p.location.lng(),
-        address: p.formattedAddress, url: p.googleMapsURI,
-      }));
-    // Keep spots found earlier outside this view, so panning adds spots instead of replacing them; inside the view the new results win.
+    const google = [...kindOf].filter(([id]) => coords.has(id)).map(([id, kind]) => {
+      const [lat, lng] = coords.get(id);
+      const known = spots.find((s) => s.id === "g:" + id && !s.nameless); // keep a name loaded earlier in this session
+      return { kind, inferred: false, id: "g:" + id, placeId: id, source: "google", name: known?.name || KINDS[kind].label, nameless: !known, lat, lng, url: known?.url };
+    });
     const kept = spots.filter((s) => s.source === "google" && !bounds.contains({ lat: s.lat, lng: s.lng }));
     const c0 = bounds.getCenter();
     const oldNear = kept.sort((a, b) => metersBetween(a, c0.toJSON()) - metersBetween(b, c0.toJSON())).slice(0, 1500);
     spots = spots.filter((s) => s.source !== "google").concat(oldNear, google);
     render();
     addServiceAreas(); // service areas matched to Google places were just dropped with the old results: put back the ones not found again
-    return { google, hidden, closed, garages };
+    return { google };
 }
 
 // One line-icon set for pins and chips (emoji look different on every phone).
@@ -2146,16 +2182,21 @@ async function showDetail(s) {
     if (!d) {
       const place = new Place({ id: s.placeId });
       await place.fetchFields({ fields: DETAIL_FIELDS });
-      d = { summary: place.editorialSummary || "", reviews: place.reviews || [], rating: place.rating, count: place.userRatingCount, open: isOpenNow(place), website: safeUrl(place.websiteURI), toilet: place.hasRestroom, name: place.displayName, url: place.googleMapsURI };
+      d = { summary: place.editorialSummary || "", reviews: place.reviews || [], rating: place.rating, count: place.userRatingCount, open: isOpenNow(place), website: safeUrl(place.websiteURI), toilet: place.hasRestroom, name: place.displayName, url: place.googleMapsURI, status: place.businessStatus };
       detailCache.set(s.placeId, d);
     }
     if (seq !== detailSeq) return; // a newer tap took over
-    if (s.nameless && d.name) { s.name = d.name; s.nameless = false; head.textContent = d.name; }
+    if (s.nameless && d.name) {
+      s.name = d.name; s.nameless = false; head.textContent = d.name;
+      const m = markers.get(s.id); // the pin was drawn with a placeholder ("Camping"): give it the real name
+      if (m) { m.title = d.name; const l = m.content.querySelector(".lbl"); if (l) l.textContent = d.name; }
+    }
     if (!s.url && d.url) { s.url = d.url; act("Google Maps", d.url, ""); } // e.g. service areas from the built-in list
     Object.assign(s, { rating: d.rating, count: d.count, open: d.open, toilet: d.toilet, website: s.website || d.website });
     if (d.toilet === true) { googleToilet.add(s.id); markFavs(); }
     meta.textContent = metaText(d.rating, d.count, true);
-    info.append(el("div", d.open === true ? "Open now" : d.open === false ? "Closed now" : "Opening hours not listed by Google", "meta" + (d.open === false ? " closed" : "")));
+    const gone = d.status === "CLOSED_PERMANENTLY" ? "Permanently closed" : d.status === "CLOSED_TEMPORARILY" ? "Temporarily closed" : "";
+    info.append(el("div", gone || (d.open === true ? "Open now" : d.open === false ? "Closed now" : "Opening hours not listed by Google"), "meta" + (gone || d.open === false ? " closed" : "")));
     paintNotes(); // Google's toilet answer arrived: it is part of "At this spot"
     if (d.website && !box.querySelector("a.site")) act("Website", d.website, "site");
     note.remove();
