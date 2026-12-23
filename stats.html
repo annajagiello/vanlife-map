@@ -6,16 +6,37 @@
 <meta name="robots" content="noindex">
 <title>Vanlife Map usage</title>
 <style>
-  :root { --bg: #fafaf7; --panel: #fff; --text: #1d2420; --muted: #66706a; --line: #dfe3dc; --accent: #0f766e; }
-  @media (prefers-color-scheme: dark) { :root { --bg: #141815; --panel: #1c211e; --text: #e8ece8; --muted: #9aa49d; --line: #2c342f; --accent: #1a9488; } }
+  :root { color-scheme: light; --bg: #fafaf7; --panel: #fff; --text: #1d2420; --muted: #66706a; --line: #dfe3dc; --grid: #eef0ec; --accent: #0f766e;
+    --series-new: #f47230; --series-back: #257de0; } /* validated pair (colour-blind safe); values always shown as text too */
   body { margin: 0; padding: 16px; font: 14px/1.45 system-ui, sans-serif; background: var(--bg); color: var(--text); }
-  main { max-width: 640px; margin: 0 auto; }
+  main { max-width: 760px; margin: 0 auto; }
+  .tabs { display: flex; gap: 6px; margin-top: 14px; overflow-x: auto; position: sticky; top: 0; background: var(--bg); padding: 6px 0; z-index: 5; }
+  .tabs button { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 999px; white-space: nowrap; }
+  .tabs button[aria-selected="true"] { background: var(--accent); color: #fff; border-color: var(--accent); }
+  .tabs .badge { display: inline-block; min-width: 18px; margin-left: 6px; padding: 0 5px; border-radius: 9px; background: #c92a2a; color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+  .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-top: 12px; }
+  .tile { background: var(--panel); border-radius: 16px; padding: 12px 14px; }
+  .tile b { display: block; font-size: 26px; line-height: 1.1; font-variant-numeric: tabular-nums; }
+  .tile span { color: var(--muted); font-size: 12px; }
+  .legend { display: flex; gap: 14px; font-size: 12px; color: var(--muted); margin: 0 0 6px; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+  svg.chart { width: 100%; height: auto; display: block; overflow: visible; }
+  svg.chart text { fill: var(--muted); font-size: 11px; }
+  svg.chart .hit { fill: transparent; cursor: default; }
+  svg.chart .hit:hover { fill: rgba(0,0,0,.04); }
+  #tip { position: fixed; pointer-events: none; background: #1d2420; color: #fff; font-size: 12px; padding: 6px 9px; border-radius: 8px; z-index: 50; white-space: nowrap; }
+  #tip[hidden] { display: none; }
+  table.log { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  table.log th, table.log td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--grid); }
+  table.log th:first-child, table.log td:first-child, table.log td:last-child, table.log th:last-child { text-align: left; }
+  table.log th { color: var(--muted); font-weight: 500; font-size: 12px; }
   input, button, select { font: inherit; padding: 8px 12px; border-radius: 12px; border: 1px solid var(--line); background: var(--panel); color: var(--text); }
   button { background: var(--accent); color: #fff; border: 0; }
   section { background: var(--panel); border-radius: 16px; padding: 12px 16px; margin-top: 12px; }
   h1 { font-size: 20px; } h2 { font-size: 14px; margin: 0 0 8px; }
   .row { display: grid; grid-template-columns: 150px 1fr 40px; gap: 8px; align-items: center; margin: 3px 0; }
-  .bar { height: 8px; border-radius: 4px; background: var(--accent); }
+  .bar { height: 8px; border-radius: 0 4px 4px 0; background: var(--accent); min-width: 2px; }
+  .row span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
   .muted { color: var(--muted); font-size: 12px; }
   .marks { display: grid; grid-template-columns: 1fr 80px 60px 70px; gap: 8px; margin: 3px 0; }
   .marks span + span { text-align: right; }
@@ -29,17 +50,21 @@
   <h1>Vanlife Map usage</h1>
   <form id="f"><input type="password" id="key" placeholder="Stats key" autocomplete="new-password"> <label class="muted"><input type="checkbox" id="see"> show</label> <select id="days"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option></select> <button>Show</button></form>
   <div class="muted">Once the key is accepted, this device stops being counted. <label><input type="checkbox" id="countMe"> count it anyway</label></div>
+  <nav class="tabs" id="tabs" hidden></nav>
   <div id="out"></div>
+  <div id="tip" hidden></div>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-const GROUPS = [["Countries (app opens)", (n) => n.startsWith("country_")], ["Visits", (n) => n === "open" || n.startsWith("day_")], ["Coming back (devices)", (n) => n.startsWith("days_") || n.startsWith("back_")], ["Did at least once (devices)", (n) => n.startsWith("did_")], ["Buttons", (n) => n.startsWith("tap_")], ["Spot cards opened, by type", (n) => n.startsWith("pin_")],
-  ["Hidden", (n) => n === "mark_hidden"], ["Spots added, by type (including private ones, counted only)", (n) => n.startsWith("spot_")], ["Services and warnings noted", (n) => n.startsWith("note_")],
-  ["Filters switched on", (n) => n.startsWith("on_")], ["Filters switched off", (n) => n.startsWith("off_")]];
 const LABELS = { open: "App opened", day_new: "New devices", day_returning: "Returning (device-days)", days_2: "Used on 2 days", days_5: "Used on 5 days", days_10: "Used on 10 days", back_1: "Came back after 1+ days", back_7: "Came back after 7+ days", back_30: "Came back after 30+ days", did_openSpot: "Opened a spot", did_navigate: "Tapped Navigate", did_addSpot: "Added a spot", did_service: "Added a service", did_favourite: "Saved a favourite", mark_favourite: "Favourite added", mark_unfavourite: "Favourite removed", mark_visited: "Visited, marked by hand", mark_unvisited: "Visited mark removed", mark_autoVisited: "Visited, marked automatically", mark_autoUndone: "Automatic mark undone", mark_hidden: "Place hidden" };
 const countryName = (c) => { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(c); } catch { return c; } };
 const label = (n) => n.startsWith("country_") ? countryName(n.slice(8)) : LABELS[n] || n.replace(/^[a-z]+_/, "").replace(/^show/, "");
 try { $("key").value = localStorage.getItem("stats_key") || ""; } catch {}
+const TABS = [["overview", "Overview"], ["use", "Engagement"], ["places", "Places"], ["community", "Community"], ["log", "Daily log"]];
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const sum = (o, f) => Object.keys(o).filter(f).reduce((a, n) => a + o[n], 0);
+const fmtDay = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+
 async function show() {
   const key = $("key").value.trim();
   if (!key) return;
@@ -47,33 +72,182 @@ async function show() {
   const d = await r.json().catch(() => ({}));
   const out = $("out");
   out.replaceChildren();
-  const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
-  if (!r.ok) { out.append(el("section", d.error || "Could not load (" + r.status + ")")); return; }
+  if (!r.ok) { $("tabs").hidden = true; out.append(el("section", d.error || "Could not load (" + r.status + ")")); return; }
   try { localStorage.setItem("stats_key", key); localStorage.setItem("no_stats", $("countMe").checked ? "" : "1"); } catch {}
   const total = {}, byDay = {};
   for (const x of d.rows) { total[x.name] = (total[x.name] || 0) + x.n; (byDay[x.day] ||= {})[x.name] = x.n; }
-  if (!d.rows.length) out.append(el("section", "Nothing counted yet in this period."));
-  for (const [title, match] of GROUPS) {
-    const names = Object.keys(total).filter(match).sort((a, b) => total[b] - total[a]);
-    if (!names.length) continue;
-    const s = el("section"); s.append(el("h2", title));
-    const max = Math.max(...names.map((n) => total[n]));
-    for (const n of names) { const row = el("div", null, "row"), track = el("div"), bar = el("div", null, "bar"); bar.style.width = (total[n] / max * 100) + "%"; track.append(bar); row.append(el("span", label(n)), track, el("span", total[n])); s.append(row); }
-    out.append(s);
+  // Every day of the chosen period, also the empty ones, so the charts show gaps honestly.
+  const days = [];
+  for (let i = d.days - 1; i >= 0; i--) days.push(new Date(Date.now() - i * 864e5).toISOString().slice(0, 10));
+
+  const panels = {};
+  for (const [id] of TABS) { panels[id] = el("div"); panels[id].dataset.tab = id; out.append(panels[id]); }
+  const nav = $("tabs"); nav.replaceChildren(); nav.hidden = false;
+  const reports = (d.reports || []).length;
+  const pick = (id) => {
+    for (const [t] of TABS) panels[t].hidden = t !== id;
+    nav.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === id)));
+    history.replaceState(null, "", "#" + id);
+  };
+  for (const [id, name] of TABS) {
+    const b = el("button", name); b.type = "button"; b.dataset.tab = id; b.setAttribute("role", "tab");
+    if (id === "community" && reports) b.append(el("span", String(reports), "badge"));
+    b.onclick = () => pick(id);
+    nav.append(b);
   }
-  marksSection(out, el, total, d);
-  reportsSection(out, el, d, key);
-  areasSection(out, el, total);
-  placesSection(out, el, total);
-  commentsSection(out, el, d, key);
-  authorsSection(out, el, d, key);
-  sharedSection(out, el, d);
-  if (d.rows.length) {
-    const s = el("section"); s.append(el("h2", "Day by day"));
-    for (const day of Object.keys(byDay).sort().reverse()) { const v = byDay[day]; const where = Object.keys(v).filter((n) => n.startsWith("country_")).sort((a, b) => v[b] - v[a]).map((n) => countryName(n.slice(8)) + " " + v[n]).join(", "); // opens per country that day
-      s.append(el("div", day + ": " + (v.day_new || 0) + " new, " + (v.day_returning || 0) + " returning, " + (v.open || 0) + " opens" + (where ? " · " + where : ""))); }
-    out.append(s);
+
+  overview(panels.overview, total, byDay, days, d);
+  engagement(panels.use, total, d);
+  placesSection(panels.places, el, total);
+  areasSection(panels.places, el, total);
+  reportsSection(panels.community, el, d, key);
+  commentsSection(panels.community, el, d, key);
+  authorsSection(panels.community, el, d, key);
+  sharedSection(panels.community, el, d);
+  dailyLog(panels.log, byDay, days);
+  const want = location.hash.slice(1);
+  pick(TABS.some(([t]) => t === want) ? want : reports ? "community" : "overview");
+}
+
+// --- Overview: headline numbers, devices per day, countries, coming back.
+function overview(p, total, byDay, days, d) {
+  const tiles = el("div", null, "tiles");
+  const tile = (n, label) => { const t = el("div", null, "tile"); t.append(el("b", (n ?? 0).toLocaleString("en-GB")), el("span", label)); tiles.append(t); };
+  const countries = Object.keys(total).filter((n) => n.startsWith("country_")).length;
+  tile(total.day_new, "new devices");
+  tile(total.day_returning, "returning device-days");
+  tile(total.open, "app opens");
+  tile(countries, countries === 1 ? "country" : "countries");
+  tile(d.saved?.accounts, "signed-in accounts (now)");
+  p.append(tiles);
+
+  const s1 = el("section"); s1.append(el("h2", "Devices per day"));
+  const lg = el("div", null, "legend");
+  for (const [c, t] of [["--series-new", "New"], ["--series-back", "Returning"]]) { const x = el("span"); const i = el("i"); i.style.background = "var(" + c + ")"; x.append(i, t); lg.append(x); }
+  s1.append(lg, barChart(days, [["day_new", "New", "var(--series-new)"], ["day_returning", "Returning", "var(--series-back)"]], byDay));
+  p.append(s1);
+
+  const s2 = el("section"); s2.append(el("h2", "App opens per day"));
+  s2.append(barChart(days, [["open", "Opens", "var(--accent)"]], byDay));
+  p.append(s2);
+
+  barList(p, "Countries (app opens)", total, (n) => n.startsWith("country_"));
+  barList(p, "Coming back (devices)", total, (n) => n.startsWith("days_") || n.startsWith("back_"), ["days_2", "days_5", "days_10", "back_1", "back_7", "back_30"]);
+}
+
+// --- Engagement: what people do, from "did it at all" to individual buttons.
+function engagement(p, total, d) {
+  const devices = total.day_new || 0;
+  const s = el("section"); s.append(el("h2", "Did at least once"));
+  s.append(el("div", "Devices that did this at least once in the period" + (devices ? ", and share of the " + devices + " new devices" : "") + ".", "muted"));
+  const names = ["did_openSpot", "did_favourite", "did_navigate", "did_addSpot", "did_service"].filter((n) => total[n] != null);
+  const max = Math.max(1, devices, ...names.map((n) => total[n]));
+  for (const n of names) {
+    const row = el("div", null, "row"), track = el("div"), bar = el("div", null, "bar");
+    bar.style.width = (total[n] / max * 100) + "%"; track.append(bar);
+    row.append(el("span", label(n)), track, el("span", total[n] + (devices ? " · " + Math.round(total[n] / devices * 100) + "%" : "")));
+    row.style.gridTemplateColumns = "150px 1fr 70px";
+    s.append(row);
   }
+  if (!names.length) s.append(el("div", "Nothing yet.", "muted"));
+  p.append(s);
+  marksSection(p, el, total, d);
+  barList(p, "Spot cards opened, by type", total, (n) => n.startsWith("pin_"));
+  filtersSection(p, total);
+  barList(p, "Buttons", total, (n) => n.startsWith("tap_"));
+  barList(p, "Spots added, by type (including private ones, counted only)", total, (n) => n.startsWith("spot_"));
+  barList(p, "Services and warnings noted", total, (n) => n.startsWith("note_"));
+  barList(p, "Hidden", total, (n) => n === "mark_hidden");
+}
+
+// Filters: switched on and off side by side (two bars per filter, values written next to them).
+function filtersSection(p, total) {
+  const names = [...new Set(Object.keys(total).filter((n) => n.startsWith("on_") || n.startsWith("off_")).map((n) => n.replace(/^(on|off)_/, "")))];
+  if (!names.length) return;
+  names.sort((a, b) => ((total["on_" + b] || 0) + (total["off_" + b] || 0)) - ((total["on_" + a] || 0) + (total["off_" + a] || 0)));
+  const s = el("section"); s.append(el("h2", "Filters switched on and off"));
+  const lg = el("div", null, "legend");
+  for (const [c, t] of [["--series-back", "On"], ["--series-new", "Off"]]) { const x = el("span"); const i = el("i"); i.style.background = "var(" + c + ")"; x.append(i, t); lg.append(x); }
+  s.append(lg);
+  const max = Math.max(...names.flatMap((n) => [total["on_" + n] || 0, total["off_" + n] || 0]));
+  const FILTERS = { showVan: "Van stops", showParking: "Car parks", showCamping: "Camping", showToilets: "Toilets", showLaundry: "Laundromats", showMalls: "Malls", showSupermarkets: "Supermarkets", showLez: "Low emission zones", showZtl: "ZTL gates", heatOn: "Weather heat map" };
+  for (const n of names) {
+    const row = el("div", null, "row"); row.style.alignItems = "start";
+    const track = el("div");
+    for (const [k, c] of [["on_", "--series-back"], ["off_", "--series-new"]]) { const b = el("div", null, "bar"); b.style.width = ((total[k + n] || 0) / max * 100) + "%"; b.style.background = "var(" + c + ")"; b.style.margin = "2px 0"; track.append(b); }
+    row.append(el("span", FILTERS[n] || n), track, el("span", (total["on_" + n] || 0) + " / " + (total["off_" + n] || 0)));
+    s.append(row);
+  }
+  p.append(s);
+}
+
+// A titled list of horizontal bars, biggest first (or in a fixed order).
+function barList(p, title, total, match, order) {
+  let names = Object.keys(total).filter(match);
+  if (!names.length) return;
+  names = order ? order.filter((n) => names.includes(n)) : names.sort((a, b) => total[b] - total[a]);
+  const s = el("section"); s.append(el("h2", title));
+  const max = Math.max(...names.map((n) => total[n]));
+  for (const n of names) { const row = el("div", null, "row"), track = el("div"), bar = el("div", null, "bar"); bar.style.width = (total[n] / max * 100) + "%"; track.append(bar); row.append(el("span", label(n)), track, el("span", total[n])); s.append(row); }
+  p.append(s);
+}
+
+// Vertical bars per day; several series are stacked. Hover (or tap) a day for its numbers.
+function barChart(days, series, byDay) {
+  const W = 700, H = 170, L = 30, B = 22, T = 8, w = (W - L) / days.length;
+  const val = (day, k) => byDay[day]?.[k] || 0;
+  const top = Math.max(1, ...days.map((day) => series.reduce((a, [k]) => a + val(day, k), 0)));
+  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find((x) => top / x <= 4) || 10000; // about 4 grid lines
+  const ymax = Math.ceil(top / step) * step, y = (v) => T + (H - T - B) * (1 - v / ymax);
+  const ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 " + W + " " + H); svg.setAttribute("class", "chart"); svg.setAttribute("role", "img");
+  const mk = (tag, a) => { const e = document.createElementNS(ns, tag); for (const k in a) e.setAttribute(k, a[k]); svg.append(e); return e; };
+  for (let v = 0; v <= ymax; v += step) {
+    mk("line", { x1: L, x2: W, y1: y(v), y2: y(v), stroke: v ? "var(--grid)" : "var(--line)" });
+    mk("text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }).textContent = v;
+  }
+  const every = Math.ceil(days.length / 8);
+  days.forEach((day, i) => {
+    const x = L + i * w, bw = Math.max(2, w - 2); // 2px gap between bars
+    let base = 0;
+    series.forEach(([k, , color], si) => {
+      const v = val(day, k); if (!v) return;
+      const y0 = y(base), y1 = y(base + v);
+      const last = series.slice(si + 1).every(([k2]) => !val(day, k2));
+      const h = Math.max(1, y0 - y1 - (base ? 2 : 0)); // 2px gap between stacked parts
+      const r = last ? Math.min(4, bw / 2, h) : 0;
+      mk("path", { d: "M" + (x + 1) + "," + (y1 + h) + "v" + (r - h) + (r ? "a" + r + "," + r + " 0 0 1 " + r + "," + -r : "") + "h" + (bw - 2 * r) + (r ? "a" + r + "," + r + " 0 0 1 " + r + "," + r : "") + "v" + (h - r) + "z", fill: color });
+      base += v;
+    });
+    if (i % every === 0 || i === days.length - 1) mk("text", { x: x + w / 2, y: H - 6, "text-anchor": "middle" }).textContent = fmtDay(day);
+    const hit = mk("rect", { x, y: T, width: w, height: H - T - B, class: "hit" });
+    const text = fmtDay(day) + ": " + series.map(([k, name]) => name + " " + val(day, k)).join(" · ");
+    hit.addEventListener("pointerenter", (e) => tip(e, text));
+    hit.addEventListener("pointermove", (e) => tip(e, text));
+    hit.addEventListener("pointerleave", () => ($("tip").hidden = true));
+  });
+  return svg;
+}
+function tip(e, text) {
+  const t = $("tip"); t.textContent = text; t.hidden = false;
+  t.style.left = Math.min(e.clientX + 12, innerWidth - t.offsetWidth - 8) + "px"; t.style.top = (e.clientY - 36) + "px";
+}
+
+// --- Daily log: the numbers behind the charts, newest first.
+function dailyLog(p, byDay, days) {
+  const s = el("section"); s.append(el("h2", "Day by day"));
+  const t = el("table", null, "log"), head = el("tr");
+  for (const h of ["Day", "New", "Returning", "Opens", "Countries"]) head.append(el("th", h));
+  t.append(head);
+  for (const day of [...days].reverse()) {
+    const v = byDay[day] || {};
+    const where = Object.keys(v).filter((n) => n.startsWith("country_")).sort((a, b) => v[b] - v[a]).map((n) => countryName(n.slice(8)) + " " + v[n]).join(", ");
+    const tr = el("tr");
+    for (const c of [fmtDay(day), v.day_new || 0, v.day_returning || 0, v.open || 0, where]) tr.append(el("td", String(c)));
+    t.append(tr);
+  }
+  s.append(t);
+  p.append(s);
 }
 // The Google map on this page uses the app's key: one map load per view, and a few requests for place names when asked.
 let mapsReady = null;
@@ -189,7 +363,7 @@ function reportsSection(out, el, d, key) {
 // One small table, always shown (zeros included): what is saved now, and what was tapped in the chosen period.
 function marksSection(out, el, total, d) {
   const s = el("section"); s.append(el("h2", "Favourites and visits"));
-  out.prepend(s);
+  out.append(s);
   const v = d.saved || {};
   const line = (cells, cls) => { const row = el("div", null, "marks " + (cls || "")); cells.forEach((c) => row.append(el("span", String(c ?? 0)))); s.append(row); };
   line(["", "Saved now", "Added", "Removed"], "muted");
