@@ -77,8 +77,10 @@ async function show() {
   const total = {}, byDay = {};
   for (const x of d.rows) { total[x.name] = (total[x.name] || 0) + x.n; (byDay[x.day] ||= {})[x.name] = x.n; }
   // Every day of the chosen period, also the empty ones, so the charts show gaps honestly.
+  // (starting with the first counted day, so weeks before counting began don't look like zero use).
+  const first = Object.keys(byDay).sort()[0];
   const days = [];
-  for (let i = d.days - 1; i >= 0; i--) days.push(new Date(Date.now() - i * 864e5).toISOString().slice(0, 10));
+  for (let i = d.days - 1; i >= 0; i--) { const day = new Date(Date.now() - i * 864e5).toISOString().slice(0, 10); if (!first || day >= first) days.push(day); }
 
   const panels = {};
   for (const [id] of TABS) { panels[id] = el("div"); panels[id].dataset.tab = id; out.append(panels[id]); }
@@ -219,7 +221,7 @@ function barChart(days, series, byDay) {
       mk("path", { d: "M" + (x + 1) + "," + (y1 + h) + "v" + (r - h) + (r ? "a" + r + "," + r + " 0 0 1 " + r + "," + -r : "") + "h" + (bw - 2 * r) + (r ? "a" + r + "," + r + " 0 0 1 " + r + "," + r : "") + "v" + (h - r) + "z", fill: color });
       base += v;
     });
-    if (i % every === 0 || i === days.length - 1) mk("text", { x: x + w / 2, y: H - 6, "text-anchor": "middle" }).textContent = fmtDay(day);
+    if ((days.length - 1 - i) % every === 0) mk("text", { x: x + w / 2, y: H - 6, "text-anchor": "middle" }).textContent = fmtDay(day);
     const hit = mk("rect", { x, y: T, width: w, height: H - T - B, class: "hit" });
     const text = fmtDay(day) + ": " + series.map(([k, name]) => name + " " + val(day, k)).join(" · ");
     hit.addEventListener("pointerenter", (e) => tip(e, text));
