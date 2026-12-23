@@ -602,7 +602,7 @@ $("showToilets").onchange = () => {
 // Ticking a kind that wasn't searched yet needs a fresh search; unticking just hides it.
 $("showVan").onchange = $("showParking").onchange = $("showCamping").onchange = (e) => {
   render();
-  if (!e.target.checked) return;
+  if (!e.target.checked || !map || map.getZoom() < AUTO_MIN_ZOOM) return; // zoomed out: searched once you zoom in
   if ($("search").disabled) forceSearch = true; // a search is running: search the new kind as soon as it ends
   else $("search").click();
 };
@@ -769,9 +769,15 @@ $("gotoBtn").onclick = async () => {
   const q = $("goto").value.trim();
   if (!q) return;
   try {
-    const { places } = await Place.searchByText({ textQuery: q, fields: ["location", "viewport"], maxResultCount: 1 });
-    if (!places.length) { oops("No place found for \u201c" + q + "\u201d"); return; }
-    places[0].viewport ? map.fitBounds(places[0].viewport) : (map.setCenter(places[0].location), map.setZoom(10));
+    // The place's ID first ("IDs only", free), then its position and outline (Place Details Essentials, 10,000 free a month).
+    bumpStat("requests");
+    const r = await fetch("https://places.googleapis.com/v1/places:searchText", { method: "POST", headers: { "Content-Type": "application/json", "X-Goog-Api-Key": mapsApiKey, "X-Goog-FieldMask": "places.id" }, body: JSON.stringify({ textQuery: q, pageSize: 1 }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error?.message || "Google answered " + r.status);
+    if (!j.places?.length) { oops("No place found for \u201c" + q + "\u201d"); return; }
+    const place = new Place({ id: j.places[0].id });
+    await place.fetchFields({ fields: ["location", "viewport"] });
+    place.viewport ? map.fitBounds(place.viewport) : (map.setCenter(place.location), map.setZoom(12));
   } catch (e) { oops("Error: " + e.message); }
 };
 
@@ -788,8 +794,10 @@ function coveredNow(b, z) {
 }
 
 // Auto-search: after the map settles, search again when the view moved a quarter of a screen or more, or zoomed in a level or more.
-// Each search is several Places requests (billed), so it only runs from zoom AUTO_MIN_ZOOM and after a 1.2 s pause.
-const AUTO_MIN_ZOOM = 8; // zoomed further out, Google's 20-results-per-query limit makes a search show too little to be useful
+// Searches run only from zoom AUTO_MIN_ZOOM (an area about 60 km across) and after a 1.2 s pause. Zoomed further out (a whole
+// region such as Sicily) the map is used for the weather: searching there would look up coordinates for hundreds of places
+// nobody looks at (each new place is a request, see placeCoords) and still show only Google's first 60 per type.
+const AUTO_MIN_ZOOM = 10;
 let lastSearch = null, autoTimer = null, searchAgain = false, forceSearch = false;
 function autoSearch() {
   clearTimeout(autoTimer);
@@ -992,42 +1000,37 @@ function drawToilets(list, origin) {
 const POIS = {
   laundry: { box: "showLaundry", type: "laundry", query: "laundromat self service laundry" },
   mall: { box: "showMalls", type: "shopping_mall", query: "shopping mall" },
-  supermarket: { box: "showSupermarkets", type: "supermarket", query: "supermarket" }, // see bigSupermarket() for what is kept
+  supermarket: { box: "showSupermarkets", type: "supermarket", query: "supermarket" },
 };
-// Google tags some businesses as shopping malls (a flooring company, a person's shop). Names that look like a company or a goods shop are
-// dropped from the mall results, and any place can be hidden for good from its popup ("Not a mall?").
-const NOT_MALL = /(^|[\s,-])(s\.?r\.?l\.?s?|s\.?n\.?c\.?|s\.?a\.?s\.?|s\.?p\.?a\.?|gmbh|ltd)($|[\s,.-])|pavimenti|rivestimenti|arredament|mobili|cucine|ceramic|sneaker|boutique|ferramenta|edil|bricolage|bazaa?r|basar/i;
-// Supermarkets: Google also returns corner shops and greengrocers under this type. Kept: Google category supermarket or
-// hypermarket, and no greengrocer or small-format (city, mini) names.
-const NOT_BIG_SUPERMARKET = /fruter[ií]a|frutter[ií]a|fruttivendol|ortofrutta|verduler|greengrocer|\bcity\b|\bmini\b/i;
-const bigSupermarket = (p) => ["supermarket", "hypermarket"].includes(p.primaryType)
-  && (!p.businessStatus || p.businessStatus === "OPERATIONAL") && !NOT_BIG_SUPERMARKET.test(p.displayName || "");
+// Like the spot search, these are "IDs only" searches (free) with a strict type filter; names arrive when a pin is tapped.
+// (Without names and Google's sub-category, the earlier filters for odd "malls" and corner shops are gone: any wrong pin can
+// still be hidden for good from its card.)
 const hiddenPois = new Set((() => { try { return JSON.parse(store.get("hidden_pois") || "[]"); } catch { return []; } })());
 const saveHiddenPois = () => { store.set("hidden_pois", JSON.stringify([...hiddenPois])); markChanged(); };
 const poiMarkers = { laundry: [], mall: [], supermarket: [] }, poiSeq = { laundry: 0, mall: 0, supermarket: 0 };
-// A query returns at most 20 places and ranks by relevance, so in a big city it fills up there and leaves the rest of the view empty.
-// When it comes back full, search the four quarters of the view as well (one level: at most 5 requests per type).
-async function searchTiled(base, b, depth) {
-  const { places } = await Place.searchByText({ ...base, locationRestriction: b, maxResultCount: 20 });
-  if (places.length < 20 || depth >= 1) return places;
+// Up to 60 places per type (3 pages); when that comes back full, the four quarters of the view are searched as well (one level).
+async function searchTiled(q, b, depth) {
+  const ids = await searchIds(q, b);
+  if (ids.length < 60 || depth >= 1) return ids;
   const ne = b.getNorthEast(), sw = b.getSouthWest(), c = b.getCenter(), LL = globalThis.google.maps.LatLngBounds;
   const quads = [[c.lat(), ne.lat(), c.lng(), ne.lng()], [c.lat(), ne.lat(), sw.lng(), c.lng()], [sw.lat(), c.lat(), c.lng(), ne.lng()], [sw.lat(), c.lat(), sw.lng(), c.lng()]]
     .map(([s0, n0, w0, e0]) => new LL({ lat: s0, lng: w0 }, { lat: n0, lng: e0 }));
-  const parts = await Promise.all(quads.map((q) => searchTiled(base, q, depth + 1)));
-  return [...new Map([...places, ...parts.flat()].map((p) => [p.id, p])).values()];
+  const parts = await Promise.all(quads.map((qb) => searchTiled(q, qb, depth + 1)));
+  return [...new Set([...ids, ...parts.flat()])];
 }
 async function loadPoi(kind, bounds) {
   const cfg = POIS[kind], seq = ++poiSeq[kind];
   // Pins found earlier stay (so panning back needs no new search); unticking the type removes them all.
   if (!$(cfg.box).checked) { poiMarkers[kind].forEach((m) => (m.map = null)); poiMarkers[kind] = []; return; }
-  if (!bounds) return;
+  if (!bounds || map.getZoom() < AUTO_MIN_ZOOM) return; // zoomed out: loaded once you zoom in
   try {
-    const places = await searchTiled({ textQuery: cfg.query, includedType: cfg.type, fields: ["id", "displayName", "location", "googleMapsURI"].concat(kind === "supermarket" ? ["primaryType", "businessStatus"] : []) }, bounds, 0);
+    const ids = (await searchTiled({ textQuery: cfg.query, includedType: cfg.type }, bounds, 0))
+      .filter((id) => !hiddenPois.has("p:" + id) && !poiMarkers[kind].some((m) => m.poiId === "p:" + id)); // hidden, or already on the map
+    const { coords } = await placeCoords(ids);
     if (seq !== poiSeq[kind] || !$(cfg.box).checked) return; // a newer search or unticking got there first
-    for (const p of places) {
-      if (poiMarkers[kind].some((m) => m.poiId === "p:" + p.id)) continue; // already on the map
-      if (hiddenPois.has("p:" + p.id) || (kind === "mall" && NOT_MALL.test(p.displayName || "")) || (kind === "supermarket" && !bigSupermarket(p))) continue;
-      const t = { id: "p:" + p.id, placeId: p.id, source: "poi", origin: "google", kind, name: p.displayName || KINDS[kind].label, url: p.googleMapsURI, lat: p.location.lat(), lng: p.location.lng() };
+    for (const id of ids) {
+      const g = coords.get(id); if (!g) continue;
+      const t = { id: "p:" + id, placeId: id, source: "poi", origin: "google", kind, name: KINDS[kind].label, nameless: true, lat: g[0], lng: g[1] };
       const content = pin("google", t.name, kind, t.id);
       content.classList.add("small", "poi", "poi-" + kind);
       const m = new AdvancedMarkerElement({ map, position: { lat: t.lat, lng: t.lng }, title: t.name, content, zIndex: 1 });
@@ -2188,7 +2191,7 @@ async function showDetail(s) {
     if (seq !== detailSeq) return; // a newer tap took over
     if (s.nameless && d.name) {
       s.name = d.name; s.nameless = false; head.textContent = d.name;
-      const m = markers.get(s.id); // the pin was drawn with a placeholder ("Camping"): give it the real name
+      const m = markers.get(s.id) || Object.values(poiMarkers).flat().find((x) => x.poiId === s.id); // drawn with a placeholder ("Camping"): give it the real name
       if (m) { m.title = d.name; const l = m.content.querySelector(".lbl"); if (l) l.textContent = d.name; }
     }
     if (!s.url && d.url) { s.url = d.url; act("Google Maps", d.url, ""); } // e.g. service areas from the built-in list
