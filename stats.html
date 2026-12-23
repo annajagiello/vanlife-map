@@ -58,7 +58,8 @@
 const $ = (id) => document.getElementById(id);
 const LABELS = { open: "App opened", day_new: "New devices", day_returning: "Returning (device-days)", days_2: "Used on 2 days", days_5: "Used on 5 days", days_10: "Used on 10 days", back_1: "Came back after 1+ days", back_7: "Came back after 7+ days", back_30: "Came back after 30+ days", did_openSpot: "Opened a spot", did_navigate: "Tapped Navigate", did_addSpot: "Added a spot", did_service: "Added a service", did_favourite: "Saved a favourite", mark_favourite: "Favourite added", mark_unfavourite: "Favourite removed", mark_visited: "Visited, marked by hand", mark_unvisited: "Visited mark removed", mark_autoVisited: "Visited, marked automatically", mark_autoUndone: "Automatic mark undone", mark_hidden: "Place hidden" };
 const countryName = (c) => { try { return new Intl.DisplayNames(["en"], { type: "region" }).of(c); } catch { return c; } };
-const label = (n) => n.startsWith("country_") ? countryName(n.slice(8)) : LABELS[n] || n.replace(/^[a-z]+_/, "").replace(/^show/, "");
+const KIND_NAMES = { camping: "Camping", rv: "RV park / aire", camperpark: "Camper parking", parking: "Car park", reststop: "Rest stop", toilet: "Toilet", laundry: "Laundromat", mall: "Mall", supermarket: "Supermarket", services: "Service area", other: "Other" };
+const label = (n) => n.startsWith("country_") ? countryName(n.slice(8)) : (n.startsWith("pin_") || n.startsWith("spot_")) && KIND_NAMES[n.replace(/^[a-z]+_/, "")] ? KIND_NAMES[n.replace(/^[a-z]+_/, "")] : LABELS[n] || n.replace(/^[a-z]+_/, "").replace(/^show/, "");
 try { $("key").value = localStorage.getItem("stats_key") || ""; } catch {}
 const TABS = [["overview", "Overview"], ["use", "Engagement"], ["places", "Places"], ["community", "Community"], ["log", "Daily log"]];
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
@@ -90,6 +91,7 @@ async function show() {
     for (const [t] of TABS) panels[t].hidden = t !== id;
     nav.querySelectorAll("button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === id)));
     history.replaceState(null, "", "#" + id);
+    if (scrollY > nav.offsetTop) scrollTo(0, nav.offsetTop);
   };
   for (const [id, name] of TABS) {
     const b = el("button", name); b.type = "button"; b.dataset.tab = id; b.setAttribute("role", "tab");
