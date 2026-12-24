@@ -38,6 +38,9 @@
   .kind.wc { color: #0c8599; border-color: #0c8599; }
   .kind.open { color: #2b8a3e; border-color: #2b8a3e; }
   .meta.closed { color: #e03131; font-weight: 600; }
+  .obadge { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 700; color: #fff; vertical-align: 1px; }
+  .obadge.open { background: #2b8a3e; } .obadge.shut { background: #c92a2a; }
+  .pin.is-closed { opacity: .45; } /* closed now (seen when its card was opened) */
   #list li:hover, #list li.active { background: var(--bg); }
   .name { font-weight: 600; display: flex; gap: 8px; align-items: flex-start; }
   .name .tag { flex: none; margin-top: 1px; }
@@ -472,6 +475,19 @@ function isOpenNow(p) {
     if ((now >= open && now < close) || (now + week >= open && now + week < close)) return true;
   }
   return false;
+}
+
+// When the place next closes (if open) or opens (if closed), in its local time: "22:00" within the next 24 hours, else "Mon 07:00".
+function nextChange(p, open) {
+  const periods = (p.currentOpeningHours || p.regularOpeningHours)?.periods;
+  if (open == null || !periods?.length || p.utcOffsetMinutes == null || periods.some((x) => !x.close)) return "";
+  const W = 7 * 1440, local = new Date(Date.now() + p.utcOffsetMinutes * 60000);
+  const now = local.getUTCDay() * 1440 + local.getUTCHours() * 60 + local.getUTCMinutes();
+  const at = (t) => t.day * 1440 + t.hour * 60 + t.minute;
+  const next = Math.min(...periods.map((x) => (at(open ? x.close : x.open) - now + W) % W || W)); // minutes until the next change
+  if (next >= W) return "";
+  const t = (now + next) % W, day = Math.floor(t / 1440), hm = String(Math.floor((t % 1440) / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0");
+  return (next < 1440 ? "" : ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][day] + " ") + hm;
 }
 
 // Types that mark a business (dealer, repair, shop, storage...) rather than a place to stay.
@@ -2195,6 +2211,7 @@ async function showDetail(s) {
       const place = new Place({ id: s.placeId });
       await place.fetchFields({ fields: DETAIL_FIELDS });
       d = { summary: place.editorialSummary || "", reviews: place.reviews || [], rating: place.rating, count: place.userRatingCount, open: isOpenNow(place), website: safeUrl(place.websiteURI), toilet: place.hasRestroom, name: place.displayName, url: place.googleMapsURI, status: place.businessStatus };
+      d.change = nextChange(place, d.open);
       detailCache.set(s.placeId, d);
     }
     if (seq !== detailSeq) return; // a newer tap took over
@@ -2208,7 +2225,11 @@ async function showDetail(s) {
     if (d.toilet === true) { googleToilet.add(s.id); markFavs(); }
     meta.textContent = metaText(d.rating, d.count, true);
     const gone = d.status === "CLOSED_PERMANENTLY" ? "Permanently closed" : d.status === "CLOSED_TEMPORARILY" ? "Temporarily closed" : "";
-    info.append(el("div", gone || (d.open === true ? "Open now" : d.open === false ? "Closed now" : "Opening hours not listed by Google"), "meta" + (gone || d.open === false ? " closed" : "")));
+    // Open / closed badge next to the rating, with the next change ("Open · until 22:00"); a closed place's pin is faded.
+    if (gone || d.open != null) meta.append(el("span", gone || (d.open ? "Open" + (d.change ? " · until " + d.change : "") : "Closed" + (d.change ? " · opens " + d.change : "")), "obadge " + (d.open && !gone ? "open" : "shut")));
+    else info.append(el("div", "Opening hours not listed by Google", "meta"));
+    const pinEl = (markers.get(s.id) || Object.values(poiMarkers).flat().find((x) => x.poiId === s.id))?.content;
+    if (pinEl) pinEl.classList.toggle("is-closed", !!gone || d.open === false);
     paintNotes(); // Google's toilet answer arrived: it is part of "At this spot"
     if (d.website && !box.querySelector("a.site")) act("Website", d.website, "site");
     note.remove();
