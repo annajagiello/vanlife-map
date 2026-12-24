@@ -353,10 +353,11 @@
         <label title="Motorhome aires, camper parking and rest stops"><input type="checkbox" id="showVan" checked> Van stops</label>
         <label title="Ordinary car parks (your own and saved places always show with Van stops)"><input type="checkbox" id="showParking"> Car parks</label>
         <label title="Campsites"><input type="checkbox" id="showCamping"> Campsites</label>
-        <label title="Show places that have a toilet (noted by you or other users, or listed by Google), with a toilet badge"><input type="checkbox" id="showToilets"> Toilets</label>
+        <label title="Google's public toilets, plus a toilet badge on places that have one (noted by you or other users, or listed by Google)"><input type="checkbox" id="showToilets"> Toilets</label>
         <label title="Show laundromats on the map (a Places search per view)"><input type="checkbox" id="showLaundry"> Laundromats</label>
         <label title="Show shopping malls on the map (a Places search per view)"><input type="checkbox" id="showMalls"> Malls</label>
         <label title="Show supermarkets on the map (a Places search per view)"><input type="checkbox" id="showSupermarkets"> Supermarkets</label>
+        <label title="Cafés and bars (usually have a toilet for customers); opening hours on tap. Shown from street level (zoom 14)"><input type="checkbox" id="showCafes"> Cafés &amp; bars</label>
         <div id="searchStats" class="meta" style="grid-column: 1 / -1"></div>
         <label title="Low emission zones (city centres with entry rules for older vehicles), from OpenStreetMap"><input type="checkbox" id="showLez" checked> Low emission zones</label>
         <label title="Italian ZTL entry cameras (limited traffic zones), from OpenStreetMap"><input type="checkbox" id="showZtl" checked> ZTL gates (Italy)</label>
@@ -397,7 +398,7 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const SETTINGS_KEY = "settings_v1", SETTING_BOXES = ["showVan", "showParking", "showCamping", "showToilets", "showLaundry", "showMalls", "showSupermarkets", "heatOn", "showLez", "showZtl"];
+const SETTINGS_KEY = "settings_v1", SETTING_BOXES = ["showVan", "showParking", "showCamping", "showToilets", "showLaundry", "showMalls", "showSupermarkets", "showCafes", "heatOn", "showLez", "showZtl"];
 function saveSettings() {
   const st = { mode: heatMode, panelHidden: document.body.classList.contains("nopanel") };
   SETTING_BOXES.forEach((id) => (st[id] = $(id).checked));
@@ -448,6 +449,7 @@ const KINDS = {
   laundry: { label: "Laundromat", glyph: "👕", color: "#fab005" },
   mall: { label: "Shopping mall", glyph: "🛍️", color: "#4285f4" },
   supermarket: { label: "Supermarket", glyph: "🛍️", color: "#a61e4d" },
+  cafe: { label: "Café / bar", glyph: "☕", color: "#8c5a2b" },
   water: { label: "Water point", glyph: "🚰", color: "#1c7ed6" }, // the last three only come from spots you add yourself
   dump: { label: "Grey water disposal", glyph: "🪣", color: "#5f3dc4" },
   mine: { label: "Spot", glyph: "★", color: "#e8590c" },
@@ -786,7 +788,7 @@ $("gotoBtn").onclick = async () => {
 // also when zooming in. Google's terms allow storing only place IDs (and coordinates for 30 days), so this is not kept
 // after the app is closed.
 const COVER_MS = 24 * 60 * 60 * 1000, covered = [];
-const activeLayers = () => ["showVan", "showParking", "showCamping", "showToilets", "showLaundry", "showMalls", "showSupermarkets"].filter((id) => $(id).checked);
+const activeLayers = () => ["showVan", "showParking", "showCamping", "showToilets", "showLaundry", "showMalls", "showSupermarkets", "showCafes"].filter((id) => $(id).checked);
 function coveredNow(b, z) {
   const need = activeLayers(), ne = b.getNorthEast(), sw = b.getSouthWest();
   return covered.some((e) => Date.now() - e.at < COVER_MS && e.b.contains(ne) && e.b.contains(sw)
@@ -945,6 +947,7 @@ const ICONS = {
   laundry: '<rect x="5" y="3" width="14" height="18" rx="2"/><circle cx="12" cy="13" r="4"/><path d="M8 6.500h2"/>',
   mall: '<path d="M6 8h12l1 12H5zM9 8a3 3 0 016 0"/>',
   supermarket: '<path d="M3 4h2l3 11h9l3-8H7"/><circle cx="9" cy="19" r="1"/><circle cx="17" cy="19" r="1"/>',
+  cafe: '<path d="M4 9h12v5a5 5 0 01-5 5H9a5 5 0 01-5-5zM16 11h1.500a2.500 2.500 0 010 5H16M8 3v3M12 3v3"/>',
   water: '<path d="M12 4s6 6 6 10a6 6 0 01-12 0c0-4 6-10 6-10z"/>',
   dump: '<path d="M12 4v10M8 10l4 4 4-4M5 19h14"/>',
   mine: '<path d="M12 4l2.4 5 5.6.7-4.1 3.9 1 5.5L12 16.4 7.1 19l1-5.5L4 9.7 9.6 9z"/>',
@@ -1001,13 +1004,18 @@ const POIS = {
   laundry: { box: "showLaundry", type: "laundry", query: "laundromat self service laundry" },
   mall: { box: "showMalls", type: "shopping_mall", query: "shopping mall" },
   supermarket: { box: "showSupermarkets", type: "supermarket", query: "supermarket" },
+  // Google's own public toilets (type public_bathroom; few are listed, e.g. 2 in Gela).
+  toilet: { box: "showToilets", type: "public_bathroom", query: "public toilet" },
+  // In Italy a "bar" is a café: Harry's Bar in Gela is filed as bar. Opening hours and Google's "has restroom" load with the card.
+  // A town has many (about 120 in Gela), so only from street level, where they are useful and the lookups stay few.
+  cafe: { box: "showCafes", searches: [["cafe", "cafe"], ["coffee", "coffee_shop"], ["bar", "bar"]], minZoom: 14 },
 };
 // Like the spot search, these are "IDs only" searches (free) with a strict type filter; names arrive when a pin is tapped.
 // (Without names and Google's sub-category, the earlier filters for odd "malls" and corner shops are gone: any wrong pin can
 // still be hidden for good from its card.)
 const hiddenPois = new Set((() => { try { return JSON.parse(store.get("hidden_pois") || "[]"); } catch { return []; } })());
 const saveHiddenPois = () => { store.set("hidden_pois", JSON.stringify([...hiddenPois])); markChanged(); };
-const poiMarkers = { laundry: [], mall: [], supermarket: [] }, poiSeq = { laundry: 0, mall: 0, supermarket: 0 };
+const poiMarkers = Object.fromEntries(Object.keys(POIS).map((k) => [k, []])), poiSeq = Object.fromEntries(Object.keys(POIS).map((k) => [k, 0]));
 // Up to 60 places per type (3 pages); when that comes back full, the four quarters of the view are searched as well (one level).
 async function searchTiled(q, b, depth) {
   const ids = await searchIds(q, b);
@@ -1022,9 +1030,10 @@ async function loadPoi(kind, bounds) {
   const cfg = POIS[kind], seq = ++poiSeq[kind];
   // Pins found earlier stay (so panning back needs no new search); unticking the type removes them all.
   if (!$(cfg.box).checked) { poiMarkers[kind].forEach((m) => (m.map = null)); poiMarkers[kind] = []; return; }
-  if (!bounds || map.getZoom() < AUTO_MIN_ZOOM) return; // zoomed out: loaded once you zoom in
+  if (!bounds || map.getZoom() < (cfg.minZoom || AUTO_MIN_ZOOM)) return; // zoomed out: loaded once you zoom in
   try {
-    const ids = (await searchTiled({ textQuery: cfg.query, includedType: cfg.type }, bounds, 0))
+    const found = await Promise.all((cfg.searches || [[cfg.query, cfg.type]]).map(([q, t]) => searchTiled({ textQuery: q, includedType: t }, bounds, cfg.minZoom ? 1 : 0)));
+    const ids = [...new Set(found.flat())]
       .filter((id) => !hiddenPois.has("p:" + id) && !poiMarkers[kind].some((m) => m.poiId === "p:" + id)); // hidden, or already on the map
     const { coords } = await placeCoords(ids);
     if (seq !== poiSeq[kind] || !$(cfg.box).checked) return; // a newer search or unticking got there first
@@ -1042,7 +1051,7 @@ async function loadPoi(kind, bounds) {
   } catch (e) { console.warn(kind + " search failed:", e.message); }
 }
 const loadPois = (bounds) => Object.keys(POIS).forEach((k) => loadPoi(k, bounds));
-Object.entries(POIS).forEach(([kind, cfg]) => { $(cfg.box).onchange = () => loadPoi(kind, map && map.getBounds()); });
+Object.entries(POIS).forEach(([kind, cfg]) => { const own = $(cfg.box).onchange; $(cfg.box).onchange = (e) => { if (own) own(e); loadPoi(kind, map && map.getBounds()); }; });
 
 // Public toilets come from Google only (OpenStreetMap was dropped: its public servers were too slow and unreliable).
 async function loadToilets(googleP, token) {
@@ -1994,7 +2003,7 @@ function setVisited(s, on, auto) {
   markFavs();
 }
 // A favourite only shows while its type is ticked in the settings (Van stops, Campsites, Toilets, Laundromats, Malls, Supermarkets).
-const TYPE_BOX = { camping: "showCamping", toilet: "showToilets", laundry: "showLaundry", mall: "showMalls", supermarket: "showSupermarkets" };
+const TYPE_BOX = { camping: "showCamping", toilet: "showToilets", laundry: "showLaundry", mall: "showMalls", supermarket: "showSupermarkets", cafe: "showCafes" };
 const favTypeOn = (kind) => $(TYPE_BOX[kind] || "showVan").checked; // every other kind (aire, camper parking, parking, rest stop) is a van stop
 // Star badge on every pin that is a favourite, plus a pin for each favourite that has none in the current results.
 function markFavs() {
@@ -2223,7 +2232,7 @@ async function showDetail(s) {
 
 document.querySelectorAll("#wxopts button").forEach((b) => (b.disabled = !$("heatOn").checked)); // until Heat map is ticked
 // Phone chips and the layers button are shortcuts for checkboxes in Settings.
-const CHIPS = [["showVan", "rv", "Van stops"], ["showParking", "carpark", "Car parks"], ["showCamping", "camping", "Camping"], ["showToilets", "toilet", "Toilets"], ["showSupermarkets", "supermarket", "Food"], ["showLaundry", "laundry", "Laundry"], ["showMalls", "mall", "Malls"], ["showLez", "lez", "Low emission"], ["showZtl", "ztl", "ZTL gates"]];
+const CHIPS = [["showVan", "rv", "Van stops"], ["showParking", "carpark", "Car parks"], ["showCamping", "camping", "Camping"], ["showToilets", "toilet", "Toilets"], ["showSupermarkets", "supermarket", "Food"], ["showCafes", "cafe", "Cafés"], ["showLaundry", "laundry", "Laundry"], ["showMalls", "mall", "Malls"], ["showLez", "lez", "Low emission"], ["showZtl", "ztl", "ZTL gates"]];
 const flip = (id) => { $(id).checked = !$(id).checked; $(id).dispatchEvent(new Event("change", { bubbles: true })); };
 function paintChips() {
   CHIPS.forEach(([id], i) => $("chips").children[i].classList.toggle("on", $(id).checked));
