@@ -859,12 +859,13 @@ async function searchIds(q, b) {
 const GEO_MS = 30 * 24 * 60 * 60 * 1000;
 let geoCache = {}, geoSaveTimer = null;
 try { geoCache = JSON.parse(store.get("place_geo") || "{}"); } catch {}
-async function placeCoords(ids) {
+// prio: 0 spots and toilets, 1 shops, 2 cafés (the server shares its daily lookups in that order, see places.js).
+async function placeCoords(ids, prio = 0) {
   const now = Date.now(), out = new Map();
   let missing = [];
   for (const id of ids) { const g = geoCache[id]; if (g && now - g[2] < GEO_MS) out.set(id, g); else missing.push(id); }
   for (let round = 0; missing.length && round < 8; round++) { // the server looks up at most 40 new places per call
-    const r = await fetch(API_BASE + "/api/places/geo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: missing.slice(0, 400) }) })
+    const r = await fetch(API_BASE + "/api/places/geo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: missing.slice(0, 400), prio }) })
       .then((x) => (x.ok ? x.json() : null)).catch(() => null);
     if (!r) break;
     let got = 0;
@@ -1021,10 +1022,10 @@ const POIS = {
   mall: { box: "showMalls", type: "shopping_mall", query: "shopping mall" },
   supermarket: { box: "showSupermarkets", type: "supermarket", query: "supermarket" },
   // Google's own public toilets (type public_bathroom; few are listed, e.g. 2 in Gela).
-  toilet: { box: "showToilets", type: "public_bathroom", query: "public toilet" },
+  toilet: { box: "showToilets", type: "public_bathroom", query: "public toilet", prio: 0 },
   // In Italy a "bar" is a café: Harry's Bar in Gela is filed as bar. Opening hours and Google's "has restroom" load with the card.
   // A town has many (about 120 in Gela), so only from street level, where they are useful and the lookups stay few.
-  cafe: { box: "showCafes", searches: [["cafe", "cafe"], ["coffee", "coffee_shop"], ["bar", "bar"]], minZoom: 14 },
+  cafe: { box: "showCafes", searches: [["cafe", "cafe"], ["coffee", "coffee_shop"], ["bar", "bar"]], minZoom: 14, prio: 2 },
 };
 // Like the spot search, these are "IDs only" searches (free) with a strict type filter; names arrive when a pin is tapped.
 // (Without names and Google's sub-category, the earlier filters for odd "malls" and corner shops are gone: any wrong pin can
@@ -1051,7 +1052,7 @@ async function loadPoi(kind, bounds) {
     const found = await Promise.all((cfg.searches || [[cfg.query, cfg.type]]).map(([q, t]) => searchTiled({ textQuery: q, includedType: t }, bounds, cfg.minZoom ? 1 : 0)));
     const ids = [...new Set(found.flat())]
       .filter((id) => !hiddenPois.has("p:" + id) && !poiMarkers[kind].some((m) => m.poiId === "p:" + id)); // hidden, or already on the map
-    const { coords } = await placeCoords(ids);
+    const { coords } = await placeCoords(ids, cfg.prio ?? 1);
     if (seq !== poiSeq[kind] || !$(cfg.box).checked) return; // a newer search or unticking got there first
     for (const id of ids) {
       const g = coords.get(id); if (!g) continue;
