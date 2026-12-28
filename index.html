@@ -264,12 +264,6 @@
   #detail .nnone { display: inline-flex; align-items: center; gap: 5px; padding: 4px 10px; font-size: 12px; border-radius: 20px; border: 1.5px dashed var(--line); color: var(--muted); }
   #detail .ngrid { display: grid; gap: 6px; margin-bottom: 8px; }
   #detail .ngrid.has { grid-template-columns: repeat(4, minmax(0, 1fr)); }
-  .pin .lau { display: none; position: absolute; left: 50%; top: -14px; transform: translateX(-50%); width: 18px; height: 18px; border-radius: 50%; background: #fab005; border: 1px solid #111; pointer-events: none; }
-  .pin .lau svg { position: absolute; inset: 0; margin: auto; width: 12px; height: 12px; fill: none; stroke: #111; stroke-width: 2.2; }
-  .pin.has-laundry .lau { display: block; }
-  .pin .wcb { display: none; position: absolute; left: -12px; top: -12px; width: 18px; height: 18px; border-radius: 50%; background: #0b7285; border: 1px solid #fff; pointer-events: none; }
-  .pin .wcb svg { position: absolute; inset: 0; margin: auto; width: 12px; height: 12px; fill: none; stroke: #fff; stroke-width: 2.2; }
-  .pin.has-toilet .wcb { display: block; }
   #detail .ngrid.warn { grid-template-columns: 1fr 1fr; margin-top: 4px; }
   #detail .ncell { display: flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 4px; border-radius: 12px; font-size: 11px; line-height: 1.2; }
   #detail .ngrid.has .ncell { flex-direction: column; gap: 4px; }
@@ -356,7 +350,7 @@
         <label title="Motorhome aires, camper parking and rest stops"><input type="checkbox" id="showVan" checked> Van stops</label>
         <label title="Ordinary car parks (your own and saved places always show with Van stops)"><input type="checkbox" id="showParking"> Car parks</label>
         <label title="Campsites"><input type="checkbox" id="showCamping"> Campsites</label>
-        <label title="Google's public toilets, plus a toilet badge on places that have one (noted by you or other users, or listed by Google)"><input type="checkbox" id="showToilets"> Toilets</label>
+        <label title="Google's public toilets, plus places that have a toilet (noted by you or other users, or listed by Google), even if their type is not ticked"><input type="checkbox" id="showToilets"> Toilets</label>
         <label title="Show laundromats on the map (a Places search per view)"><input type="checkbox" id="showLaundry"> Laundromats</label>
         <label title="Show shopping malls on the map (a Places search per view)"><input type="checkbox" id="showMalls"> Malls</label>
         <label title="Show supermarkets on the map (a Places search per view)"><input type="checkbox" id="showSupermarkets"> Supermarkets</label>
@@ -608,7 +602,7 @@ $("saveKey").onclick = () => {
 
 // Toilets work like the other kinds: searched only while ticked. Ticking searches the view; unticking removes the pins.
 // Toilets: no separate toilet pins; ticking the box shows the places that have a toilet (your notes, other users' notes,
-// or Google's info from a card you opened) with a small toilet badge, even if their type is not ticked.
+// or Google's info from a card you opened), even if their type is not ticked. No badge: appearing with only Toilets ticked says it.
 $("showToilets").onchange = () => {
   Object.values(toiletMarkers).flat().forEach((m) => (m.map = null));
   render(); markFavs();
@@ -984,11 +978,8 @@ function pin(source, name, kind, id) {
   vis.className = "vis"; vis.textContent = "✓";
   const acc = document.createElement("span"); // hard-to-reach badge, shown by markFavs()
   acc.className = "acc"; acc.textContent = "⚠";
-  const lau = document.createElement("span"); // laundry-here badge, shown while Laundromats is ticked
-  lau.className = "lau"; lau.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + NOTE_ICONS.laundry + "</svg>";
-  const wc = document.createElement("span"); // toilet-here badge, shown while Toilets is ticked
-  wc.className = "wcb"; wc.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true">' + NOTE_ICONS.toilet + "</svg>";
-  el.append(lbl, vis, acc, lau, wc);
+  // No toilet / laundry badge: ticking Toilets or Laundromats shows the places that have one, so appearing says it.
+  el.append(lbl, vis, acc);
   if (ICONS[kind] && kind !== "toilet" && kind !== "ztl") { el.dataset.glyph = ""; el.insertAdjacentHTML("afterbegin", icon(kind)); } // parking keeps "P", toilets "WC"
   return el;
 }
@@ -2025,7 +2016,7 @@ const favTypeOn = (kind) => $(TYPE_BOX[kind] || "showVan").checked; // every oth
 // Star badge on every pin that is a favourite, plus a pin for each favourite that has none in the current results.
 function markFavs() {
   if (!map) return;
-  document.querySelectorAll(".pin[data-id]").forEach((e) => { e.classList.toggle("is-fav", favs.has(e.dataset.id)); e.classList.toggle("is-visited", visited.has(e.dataset.id)); e.classList.toggle("hard", hardAccess(e.dataset.id)); e.classList.toggle("has-laundry", $("showLaundry").checked && hasLaundry(e.dataset.id)); e.classList.toggle("has-toilet", $("showToilets").checked && hasToilet(e.dataset.id)); });
+  document.querySelectorAll(".pin[data-id]").forEach((e) => { e.classList.toggle("is-fav", favs.has(e.dataset.id)); e.classList.toggle("is-visited", visited.has(e.dataset.id)); e.classList.toggle("hard", hardAccess(e.dataset.id)); });
   favMarkers.forEach((m) => (m.map = null));
   favMarkers = [];
   const present = new Set([...document.querySelectorAll(".pin[data-id]:not(.fav-own)")].map((e) => e.dataset.id));
@@ -2040,8 +2031,6 @@ function markFavs() {
     content.classList.toggle("is-fav", favs.has(id));
     content.classList.toggle("is-visited", visited.has(id));
     content.classList.toggle("hard", hardAccess(id));
-    content.classList.toggle("has-laundry", $("showLaundry").checked && hasLaundry(id));
-    content.classList.toggle("has-toilet", $("showToilets").checked && hasToilet(id));
     if (f.source === "toilet" || f.source === "poi") content.classList.add("small");
     const m = new AdvancedMarkerElement({ map, position: { lat: f.lat, lng: f.lng }, title: label, content, zIndex: 900 });
     m.addListener("click", () => showDetail({ ...f, name: label, nameless: !f.name }));
