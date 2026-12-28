@@ -2028,6 +2028,8 @@ function markFavs() {
     const f = favs.get(id) || visited.get(id) || facilities.get(id).place;
     const asLaundry = ($("showLaundry").checked && hasLaundry(id)) || ($("showToilets").checked && hasToilet(id));
     if (present.has(id) || (!favTypeOn(f.kind) && !asLaundry) || hiddenPois.has(id) || !Number.isFinite(f.lat)) continue;
+    // A visited toilet next to one already on the map (a mall's toilets merged into one pin, see loadPoi) is not drawn again.
+    if (f.kind === "toilet" && !favs.has(id) && poiMarkers.toilet.some((m) => m.map && metersBetween(f, m.poiData) < 30)) continue;
     const label = f.name || KINDS[f.kind]?.label || "Saved place";
     const content = pin(f.source === "p4n" ? "p4n" : "google", label, f.kind, id);
     content.classList.add("fav-own");
