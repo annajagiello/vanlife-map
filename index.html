@@ -1047,6 +1047,9 @@ async function loadPoi(kind, bounds) {
     if (seq !== poiSeq[kind] || !$(cfg.box).checked) return; // a newer search or unticking got there first
     for (const id of ids) {
       const g = coords.get(id); if (!g) continue;
+      // Google lists the toilets in a mall one by one (male, female, accessible: 8 in Centro Archimede, Syracuse). One pin per
+      // group: a toilet within 30 m of one already drawn is left out.
+      if (kind === "toilet" && poiMarkers.toilet.some((m) => metersBetween({ lat: g[0], lng: g[1] }, m.poiData) < 30)) continue;
       const t = { id: "p:" + id, placeId: id, source: "poi", origin: "google", kind, name: KINDS[kind].label, nameless: true, lat: g[0], lng: g[1] };
       const content = pin("google", t.name, kind, t.id);
       content.classList.add("small", "poi", "poi-" + kind);
