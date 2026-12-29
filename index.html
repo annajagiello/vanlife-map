@@ -1914,7 +1914,8 @@ const saveMySpots = () => { store.set("my_spots", JSON.stringify(Object.fromEntr
 const deletedMine = new Set((() => { try { return JSON.parse(store.get("deleted_spots") || "[]"); } catch { return []; } })());
 const saveDeleted = () => store.set("deleted_spots", JSON.stringify([...deletedMine].slice(-500)));
 function syncMySpotsIntoMap() {
-  spots = spots.filter((x) => x.source !== "user" && !(x.source === "community" && mySpots.has(x.id))).concat([...mySpots.values()]);
+  // A shared spot of yours also arrives as a community copy: drop that copy while it is yours, and for good once deleted.
+  spots = spots.filter((x) => x.source !== "user" && !(x.source === "community" && (mySpots.has(x.id) || deletedMine.has(x.id)))).concat([...mySpots.values()]);
   if (map) render();
 }
 let addMode = null; // while placing a pin: { spot } (null spot = a new one)
@@ -2030,7 +2031,7 @@ function markFavs() {
   for (const id of new Set([...favs.keys(), ...visited.keys(), ...laundryPlaces])) { // favourites, visited and laundry places stay on the map outside the results
     const f = favs.get(id) || visited.get(id) || facilities.get(id).place;
     const asLaundry = ($("showLaundry").checked && hasLaundry(id)) || ($("showToilets").checked && hasToilet(id));
-    if (present.has(id) || (!favTypeOn(f.kind) && !asLaundry) || hiddenPois.has(id) || !Number.isFinite(f.lat)) continue;
+    if (present.has(id) || deletedMine.has(id) || (!favTypeOn(f.kind) && !asLaundry) || hiddenPois.has(id) || !Number.isFinite(f.lat)) continue; // deleted spots of yours: no visited / favourite pin either
     // A visited toilet next to one already on the map (a mall's toilets merged into one pin, see loadPoi) is not drawn again.
     if (f.kind === "toilet" && !favs.has(id) && poiMarkers.toilet.some((m) => m.map && metersBetween(f, m.poiData) < 40)) continue;
     const label = f.name || KINDS[f.kind]?.label || "Saved place";
@@ -2161,7 +2162,7 @@ async function showDetail(s) {
     let armed = false;
     del.onclick = () => {
       if (!armed) { armed = true; del.textContent = "Tap again to delete"; setTimeout(() => { armed = false; del.textContent = "Delete"; }, 4000); return; }
-      deletedMine.add(s.id); saveDeleted();
+      deletedMine.add(s.id); saveDeleted(); communitySpots.delete(s.id);
       mySpots.delete(s.id); saveMySpots(); box.hidden = true; syncMySpotsIntoMap();
       if (session) unshareSpot(s); // also when it may have been shared from another device
     };
