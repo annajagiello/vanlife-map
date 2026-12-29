@@ -1604,7 +1604,8 @@ function render() {
   // Ordinary car parks found by Google have their own switch; a parking spot someone added still counts as a van stop.
   const carPark = (s) => s.kind === "parking" && s.source !== "user" && s.source !== "community";
   const laundryOn = $("showLaundry").checked, toiletOn = $("showToilets").checked;
-  const shown = spots.filter((s) => (!(s.kind === "camping" ? !showCamping : carPark(s) ? !showParking : VAN.includes(s.kind) && !showVan) || (laundryOn && hasLaundry(s.id)) || (toiletOn && hasToilet(s.id))) && !hiddenPois.has(s.id)); // toilet info is loaded per card now, so there is no "only with toilet" filter
+  // Your own spots always show (a campsite you add must not vanish because Campsites is unticked).
+  const shown = spots.filter((s) => (s.source === "user" || !(s.kind === "camping" ? !showCamping : carPark(s) ? !showParking : VAN.includes(s.kind) && !showVan) || (laundryOn && hasLaundry(s.id)) || (toiletOn && hasToilet(s.id))) && !hiddenPois.has(s.id)); // toilet info is loaded per card now, so there is no "only with toilet" filter
   if (!shown.some((s) => !$("detail").hidden && $("detail").querySelector("h2")?.textContent === s.name)) $("detail").hidden = true;
   const keepIds = new Set(shown.map((s) => s.id));
   markers.forEach((m, id) => { if (!keepIds.has(id)) { m.map = null; markers.delete(id); } });
@@ -2012,6 +2013,8 @@ function setVisited(s, on, auto) {
   else visited.delete(s.id);
   saveVisited();
   markFavs();
+  // The card open for this place shows it too (auto-marking happens while a card may be open, e.g. just after adding a spot).
+  if (curSpot?.id === s.id && !$("detail").hidden) $("detail").querySelector(".visbtn")?.classList.toggle("on", visited.has(s.id));
 }
 // A favourite only shows while its type is ticked in the settings (Van stops, Campsites, Toilets, Laundromats, Malls, Supermarkets).
 const TYPE_BOX = { camping: "showCamping", toilet: "showToilets", laundry: "showLaundry", mall: "showMalls", supermarket: "showSupermarkets", cafe: "showCafes" };
