@@ -860,7 +860,7 @@ const GEO_MS = 30 * 24 * 60 * 60 * 1000;
 let geoCache = {}, geoSaveTimer = null;
 try { geoCache = JSON.parse(store.get("place_geo") || "{}"); } catch {}
 // prio: 0 spots and toilets, 1 shops, 2 cafés (the server shares its daily lookups in that order, see places.js).
-// verify: IDs whose name the server checks once (car parks Google files only as transportation services; see places.js).
+// verify: IDs whose name the server checks once (car-park results; see places.js).
 async function placeCoords(ids, prio = 0, verify = []) {
   const now = Date.now(), out = new Map(), junk = new Set();
   let missing = [];
@@ -915,8 +915,8 @@ $("search").onclick = async () => {
     };
     const results = await Promise.all(queries.map((q) => searchArea(q, bounds, 0)));
     if (token !== searchSeq) return;
-    const viaParking = new Set(results.filter((_, i) => queries[i].includedType === "parking").flat());
-    const verify = [...new Set(results.filter((_, i) => queries[i].includedType === "transportation_service").flat())].filter((id) => !viaParking.has(id));
+    // Every car-park result has its name checked once by the server (motorbike, residents-only, bus, garage... are left out).
+    const verify = [...new Set(results.filter((_, i) => queries[i].kind === "parking").flat())];
     const { coords, missing, junk } = await placeCoords([...new Set(results.flat())], 0, verify);
     if (token !== searchSeq) return;
     const { google } = showResults(results, queries, bounds, coords, junk);

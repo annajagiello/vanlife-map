@@ -19,8 +19,8 @@ const ID_RE = /^[A-Za-z0-9_-]{10,300}$/;
 // opened): motorbike or residents-only parking, bus stops, markets, garages. Only their place IDs are kept (allowed for good);
 // the app leaves them out of car-park results for everyone. Keep in step with NOT_VAN_PARKING in index.html.
 export const NOT_VAN_PARKING = /\bmoto|motocicl|residenti|\bbus\b|fermata|mercato|garage|autorimessa|autosilo|\bsilo\b|underground|multi.?stor|tiefgarage|parkhaus|sotterrane|interrat|couvert|covered|coperto|\bcoperta\b/i;
-// Car parks from the "transportation service" search (about a quarter are no use, see index.html SEARCHES) have their name
-// checked once, before anyone sees them: a Place Details Pro request ("displayName"), free up to 5,000 a month. PRO_MONTH
+// Car-park results (from the "transportation service" search about a quarter are no use, see index.html SEARCHES) have
+// their name checked once, before anyone sees them: a Place Details Pro request ("displayName"), free up to 5,000 a month. PRO_MONTH
 // keeps below that, spread over the days left like the Essentials budget; what is over today's share shows unchecked.
 // Checked IDs are kept (good ones in place_checked, bad ones in place_junk); names are not.
 const PRO_MONTH = 4500;
