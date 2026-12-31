@@ -18,13 +18,13 @@ const ID_RE = /^[A-Za-z0-9_-]{10,300}$/;
 // Car-park search results that are no use for a van (the free search returns no names, so they are found when a card is
 // opened): motorbike or residents-only parking, bus stops, markets, garages. Only their place IDs are kept (allowed for good);
 // the app leaves them out of car-park results for everyone. Keep in step with NOT_VAN_PARKING in index.html.
-export const NOT_VAN_PARKING = /\bmoto|motocicl|resident|\bhotel\b|pluripiano|multipiano|\bbus\b|fermata|mercato|garage|autorimessa|autosilo|\bsilo\b|underground|multi.?stor|tiefgarage|parkhaus|sotterrane|interrat|couvert|covered|coperto|\bcoperta\b/i;
+export const NOT_VAN_PARKING = /\bmoto|motocicl|resident|\bhotel\b|pluripiano|multipiano|shuttle|excursion|\btours?\b|erogatore|terminal|バス|\bbus\b|fermata|mercato|garage|autorimessa|autosilo|\bsilo\b|underground|multi.?stor|tiefgarage|parkhaus|sotterrane|interrat|couvert|covered|coperto|\bcoperta\b/i;
 // Car-park results (from the "transportation service" search about a quarter are no use, see index.html SEARCHES) have
 // their name checked once, before anyone sees them: a Place Details Pro request ("displayName"), free up to 5,000 a month. PRO_MONTH
 // keeps below that, spread over the days left like the Essentials budget; what is over today's share shows unchecked.
 // Checked IDs are kept (good ones in place_checked, bad ones in place_junk); names are not.
 const PRO_MONTH = 4500;
-const CHECKED_SINCE = 1798734156446; // good-name checks before this (an older NOT_VAN_PARKING) are made again
+const CHECKED_SINCE = 1798734280785; // good-name checks before this (an older NOT_VAN_PARKING) are made again
 const JUNK_CHECKS_PER_DAY = 200; // each report is checked once with a Place Details Pro request (5,000 free a month)
 
 let ready = false;
