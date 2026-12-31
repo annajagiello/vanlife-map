@@ -860,20 +860,22 @@ const GEO_MS = 30 * 24 * 60 * 60 * 1000;
 let geoCache = {}, geoSaveTimer = null;
 try { geoCache = JSON.parse(store.get("place_geo") || "{}"); } catch {}
 // prio: 0 spots and toilets, 1 shops, 2 cafés (the server shares its daily lookups in that order, see places.js).
-async function placeCoords(ids, prio = 0) {
+// verify: IDs whose name the server checks once (car parks Google files only as transportation services; see places.js).
+async function placeCoords(ids, prio = 0, verify = []) {
   const now = Date.now(), out = new Map(), junk = new Set();
   let missing = [];
   for (const id of ids) { const g = geoCache[id]; if (g && now - g[2] < GEO_MS) out.set(id, g); else missing.push(id); }
-  let check = [...out.keys()]; // known here already: only asked whether they are on the server's junk list (car parks no use for a van)
+  let lastUnverified = null, check = [...out.keys()]; // known here already: only asked whether they are on the server's junk list (car parks no use for a van)
   for (let round = 0; (missing.length || check.length) && round < 8; round++) { // the server looks up at most 40 new places per call
-    const r = await fetch(API_BASE + "/api/places/geo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: missing.slice(0, 400), prio, check: check.splice(0, 400) }) })
+    const r = await fetch(API_BASE + "/api/places/geo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: missing.slice(0, 400), prio, check: check.splice(0, 400), verify }) })
       .then((x) => (x.ok ? x.json() : null)).catch(() => null);
     if (!r) break;
     (r.junk || []).forEach((id) => junk.add(id));
     let got = 0;
     for (const [id, g] of Object.entries(r.geo || {})) { if (!out.has(id)) got++; geoCache[id] = g; out.set(id, g); }
     missing = missing.filter((id) => !out.has(id));
-    if (!got && !check.length) break; // the server's daily lookup limit is reached
+    const checking = r.unverified > 0 && r.unverified < (lastUnverified ?? Infinity); lastUnverified = r.unverified; // name checks still making progress
+    if (!got && !check.length && !checking) break; // the server's daily lookup limit is reached
   }
   clearTimeout(geoSaveTimer);
   geoSaveTimer = setTimeout(() => {
@@ -913,7 +915,9 @@ $("search").onclick = async () => {
     };
     const results = await Promise.all(queries.map((q) => searchArea(q, bounds, 0)));
     if (token !== searchSeq) return;
-    const { coords, missing, junk } = await placeCoords([...new Set(results.flat())]);
+    const viaParking = new Set(results.filter((_, i) => queries[i].includedType === "parking").flat());
+    const verify = [...new Set(results.filter((_, i) => queries[i].includedType === "transportation_service").flat())].filter((id) => !viaParking.has(id));
+    const { coords, missing, junk } = await placeCoords([...new Set(results.flat())], 0, verify);
     if (token !== searchSeq) return;
     const { google } = showResults(results, queries, bounds, coords, junk);
     loadCommunity(bounds); // spots other users shared (your own server, no Google request)
