@@ -15,6 +15,11 @@ const MONTH_CAP = 9500;                    // below the 10,000 free Essentials r
 const PRIO_SHARE = [1, 0.75, 0.45];
 const PER_CALL = 40;                       // lookups per request (Workers allow 50 outgoing requests per call)
 const ID_RE = /^[A-Za-z0-9_-]{10,300}$/;
+// Car-park search results that are no use for a van (the free search returns no names, so they are found when a card is
+// opened): motorbike or residents-only parking, bus stops, markets, garages. Only their place IDs are kept (allowed for good);
+// the app leaves them out of car-park results for everyone. Keep in step with NOT_VAN_PARKING in index.html.
+export const NOT_VAN_PARKING = /\bmoto|motocicl|residenti|\bbus\b|fermata|mercato|garage|autorimessa|autosilo|\bsilo\b|underground|multi.?stor|tiefgarage|parkhaus|sotterrane|interrat|couvert|covered|coperto|\bcoperta\b/i;
+const JUNK_CHECKS_PER_DAY = 200; // each report is checked once with a Place Details Pro request (5,000 free a month)
 
 let ready = false;
 async function setup(db) {
@@ -22,28 +27,39 @@ async function setup(db) {
   await db.batch([
     db.prepare("CREATE TABLE IF NOT EXISTS place_geo (id TEXT PRIMARY KEY, lat REAL NOT NULL, lng REAL NOT NULL, at INTEGER NOT NULL)"),
     db.prepare("CREATE TABLE IF NOT EXISTS place_lookups (day TEXT PRIMARY KEY, n INTEGER NOT NULL)"),
+    db.prepare("CREATE TABLE IF NOT EXISTS place_junk (id TEXT PRIMARY KEY, at INTEGER NOT NULL)"),
   ]);
   ready = true;
 }
 
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store" } });
 
-export async function handlePlaces(request, env) {
+export async function handlePlaces(request, env, path) {
   if (request.method !== "POST") return json({ error: "POST only" }, 405);
   const db = env.DB;
   await setup(db);
-  let ids, prio;
-  try { ({ ids, prio } = await request.json()); } catch { return json({ error: "bad request" }, 400); }
+  if (path === "/api/places/junk") return reportJunk(request, env, db);
+  let ids, prio, check;
+  try { ({ ids, prio, check } = await request.json()); } catch { return json({ error: "bad request" }, 400); }
   if (!Array.isArray(ids)) return json({ error: "ids missing" }, 400);
   ids = [...new Set(ids.filter((id) => typeof id === "string" && ID_RE.test(id)))].slice(0, 400);
-  if (!ids.length) return json({ geo: {} });
+  // check: IDs whose coordinates the app already has; only asked whether they are on the junk list.
+  check = Array.isArray(check) ? [...new Set(check.filter((id) => typeof id === "string" && ID_RE.test(id)))].slice(0, 400) : [];
+  if (!ids.length && !check.length) return json({ geo: {} });
 
   const now = Date.now(), fresh = now - KEEP_MS;
-  const geo = {};
+  const geo = {}, junk = [];
+  for (let i = 0; i < check.length; i += 90) {
+    const part = check.slice(i, i + 90);
+    const bad = await db.prepare("SELECT id FROM place_junk WHERE id IN (" + part.map(() => "?").join(",") + ")").bind(...part).all();
+    for (const r of bad.results) junk.push(r.id);
+  }
   for (let i = 0; i < ids.length; i += 90) { // D1 allows 100 bound values per query
     const part = ids.slice(i, i + 90);
     const { results } = await db.prepare("SELECT id, lat, lng, at FROM place_geo WHERE at > ? AND id IN (" + part.map(() => "?").join(",") + ")").bind(fresh, ...part).all();
     for (const r of results) geo[r.id] = [r.lat, r.lng, r.at]; // "at": the app keeps them only until 30 days after this
+    const bad = await db.prepare("SELECT id FROM place_junk WHERE id IN (" + part.map(() => "?").join(",") + ")").bind(...part).all();
+    for (const r of bad.results) junk.push(r.id);
   }
 
   let missing = ids.filter((id) => !geo[id]);
@@ -74,5 +90,24 @@ export async function handlePlaces(request, env) {
   left = ids.filter((id) => !geo[id]).length; // still unknown: no key, or over this call's or today's limit (the app asks again later)
   // Now and then, delete coordinates older than 30 days, as the terms require.
   if (Math.random() < 0.02) await db.prepare("DELETE FROM place_geo WHERE at <= ?").bind(fresh).run();
-  return json({ geo, left, full: left > 0 && used >= cap }); // full: this priority's share of today's lookups is used
+  return json({ geo, left, full: left > 0 && used >= cap, junk }); // full: this priority's share of today's lookups is used
+}
+
+// POST /api/places/junk {id}: the app saw a car-park result whose name says it is no use for a van. The server checks the
+// name itself (so nobody can hide good places), then keeps only the ID.
+async function reportJunk(request, env, db) {
+  let id;
+  try { ({ id } = await request.json()); } catch { return json({ error: "bad request" }, 400); }
+  if (typeof id !== "string" || !ID_RE.test(id)) return json({ error: "bad id" }, 400);
+  if (await db.prepare("SELECT id FROM place_junk WHERE id = ?").bind(id).first()) return json({ junk: true });
+  if (!env.PLACES_SERVER_KEY) return json({ junk: false });
+  const day = "junk:" + new Date().toISOString().slice(0, 10);
+  const used = (await db.prepare("SELECT n FROM place_lookups WHERE day = ?").bind(day).first())?.n || 0;
+  if (used >= JUNK_CHECKS_PER_DAY) return json({ junk: false, later: true });
+  await db.prepare("INSERT INTO place_lookups (day, n) VALUES (?, 1) ON CONFLICT(day) DO UPDATE SET n = n + 1").bind(day).run();
+  const r = await fetch("https://places.googleapis.com/v1/places/" + id, { headers: { "X-Goog-Api-Key": env.PLACES_SERVER_KEY, "X-Goog-FieldMask": "displayName" } }).catch(() => null);
+  const name = r && r.ok ? (await r.json()).displayName?.text || "" : "";
+  if (!NOT_VAN_PARKING.test(name)) return json({ junk: false }); // the name is not kept
+  await db.prepare("INSERT OR IGNORE INTO place_junk (id, at) VALUES (?, ?)").bind(id, Date.now()).run();
+  return json({ junk: true });
 }

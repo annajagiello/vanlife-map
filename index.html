@@ -490,6 +490,9 @@ function nextChange(p, open) {
 // Types that mark a business (dealer, repair, shop, storage...) rather than a place to stay.
 const BUSINESS = ["car_dealer", "truck_dealer", "car_repair", "car_rental", "store", "storage", "supplier", "gas_station", "travel_agency"];
 // Garages / underground / covered car parks (height limits, no room for campers): Google's own garage type, or a garage-like name on a parking place.
+// Car-park results no use for a van (see places.js, keep in step): hidden when their card shows the name, and reported so the
+// server leaves them out for everyone.
+const NOT_VAN_PARKING = /\bmoto|motocicl|residenti|\bbus\b|fermata|mercato|garage|autorimessa|autosilo|\bsilo\b|underground|multi.?stor|tiefgarage|parkhaus|sotterrane|interrat|couvert|covered|coperto|\bcoperta\b/i;
 const GARAGE_NAME = /garage|autosilo|\bsilo\b|underground|multi.?stor|tiefgarage|parkhaus|sotterrane|interrat|couvert|covered|coperto|\bcoperta\b/i;
 const isGarage = (p, kind) => (p.types || []).includes("parking_garage") || ((kind === "parking" || kind === "camperpark") && GARAGE_NAME.test(p.displayName || ""));
 const PARKING_FOR_CAMPERS = /camper|motorhome|motor-home|camping.?car|wohnmobil|caravan|\bsosta\b|\baire\b|stellplatz|autocaravan/i;
@@ -858,17 +861,19 @@ let geoCache = {}, geoSaveTimer = null;
 try { geoCache = JSON.parse(store.get("place_geo") || "{}"); } catch {}
 // prio: 0 spots and toilets, 1 shops, 2 cafés (the server shares its daily lookups in that order, see places.js).
 async function placeCoords(ids, prio = 0) {
-  const now = Date.now(), out = new Map();
+  const now = Date.now(), out = new Map(), junk = new Set();
   let missing = [];
   for (const id of ids) { const g = geoCache[id]; if (g && now - g[2] < GEO_MS) out.set(id, g); else missing.push(id); }
-  for (let round = 0; missing.length && round < 8; round++) { // the server looks up at most 40 new places per call
-    const r = await fetch(API_BASE + "/api/places/geo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: missing.slice(0, 400), prio }) })
+  let check = [...out.keys()]; // known here already: only asked whether they are on the server's junk list (car parks no use for a van)
+  for (let round = 0; (missing.length || check.length) && round < 8; round++) { // the server looks up at most 40 new places per call
+    const r = await fetch(API_BASE + "/api/places/geo", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ids: missing.slice(0, 400), prio, check: check.splice(0, 400) }) })
       .then((x) => (x.ok ? x.json() : null)).catch(() => null);
     if (!r) break;
+    (r.junk || []).forEach((id) => junk.add(id));
     let got = 0;
     for (const [id, g] of Object.entries(r.geo || {})) { if (!out.has(id)) got++; geoCache[id] = g; out.set(id, g); }
     missing = missing.filter((id) => !out.has(id));
-    if (!got) break; // the server's daily lookup limit is reached
+    if (!got && !check.length) break; // the server's daily lookup limit is reached
   }
   clearTimeout(geoSaveTimer);
   geoSaveTimer = setTimeout(() => {
@@ -876,7 +881,7 @@ async function placeCoords(ids, prio = 0) {
     for (const k in geoCache) if (t - geoCache[k][2] >= GEO_MS) delete geoCache[k];
     store.set("place_geo", JSON.stringify(geoCache));
   }, 2000);
-  return { coords: out, missing: missing.length };
+  return { coords: out, missing: missing.length, junk };
 }
 
 $("search").onclick = async () => {
@@ -908,9 +913,9 @@ $("search").onclick = async () => {
     };
     const results = await Promise.all(queries.map((q) => searchArea(q, bounds, 0)));
     if (token !== searchSeq) return;
-    const { coords, missing } = await placeCoords([...new Set(results.flat())]);
+    const { coords, missing, junk } = await placeCoords([...new Set(results.flat())]);
     if (token !== searchSeq) return;
-    const { google } = showResults(results, queries, bounds, coords);
+    const { google } = showResults(results, queries, bounds, coords, junk);
     loadCommunity(bounds); // spots other users shared (your own server, no Google request)
     checkDwell(); // new results near you may mean you have arrived somewhere
     covered.push({ b: bounds, zoom: lastSearch.zoom, layers: activeLayers(), capped: capped || missing > 0, at: Date.now() });
@@ -929,13 +934,13 @@ $("search").onclick = async () => {
 
 // Turns search answers (one list of place IDs per query) into spots and puts them on the map. Each place gets the category
 // of the query that found it and a placeholder name; its real name is loaded when its card is opened.
-function showResults(results, queries, bounds, coords) {
+function showResults(results, queries, bounds, coords, junk = new Set()) {
     const kindOf = new Map(); // place id -> kind
     results.forEach((ids, i) => ids.forEach((id) => {
       const k = queries[i].kind, had = kindOf.get(id);
       if (!had || KIND_RANK.indexOf(k) < KIND_RANK.indexOf(had)) kindOf.set(id, k);
     }));
-    const google = [...kindOf].filter(([id]) => coords.has(id)).map(([id, kind]) => {
+    const google = [...kindOf].filter(([id, kind]) => coords.has(id) && !(kind === "parking" && junk.has(id))).map(([id, kind]) => {
       const [lat, lng] = coords.get(id);
       const known = spots.find((s) => s.id === "g:" + id && !s.nameless); // keep a name loaded earlier in this session
       return { kind, inferred: false, id: "g:" + id, placeId: id, source: "google", name: known?.name || KINDS[kind].label, nameless: !known, lat, lng, url: known?.url };
@@ -2217,6 +2222,17 @@ async function showDetail(s) {
       detailCache.set(s.placeId, d);
     }
     if (seq !== detailSeq) return; // a newer tap took over
+    // A Google car park whose name says it is no use for a van (motorbikes, residents, bus stop, market, garage): hidden for
+    // good, and reported so the server leaves it out for everyone (it checks the name itself).
+    if (s.source === "google" && s.kind === "parking" && d.name && NOT_VAN_PARKING.test(d.name) && !hiddenPois.has(s.id)) {
+      hiddenPois.add(s.id); saveHiddenPois();
+      const m = markers.get(s.id); if (m) { m.map = null; markers.delete(s.id); }
+      document.querySelector('#list li[data-id="' + CSS.escape(s.id) + '"]')?.remove();
+      box.hidden = true; markFavs();
+      fetch(API_BASE + "/api/places/junk", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: s.placeId }) }).catch(() => {});
+      toast(["Not a car park for vans, hidden", d.name], () => { hiddenPois.delete(s.id); saveHiddenPois(); render(); markFavs(); });
+      return;
+    }
     if (s.nameless && d.name) {
       s.name = d.name; s.nameless = false; head.textContent = d.name;
       const m = markers.get(s.id) || Object.values(poiMarkers).flat().find((x) => x.poiId === s.id); // drawn with a placeholder ("Camping"): give it the real name
