@@ -429,10 +429,13 @@ const SEARCHES = [
   { textQuery: "motorhome stopover aire", includedType: "rv_park", kind: "rv" },
   { textQuery: "campervan parking", includedType: "parking", kind: "parking" },
   { textQuery: "rest area", includedType: "rest_stop", kind: "reststop" },
-  { textQuery: "public parking", includedType: "parking", kind: "parking" }, // ordinary car parks: "campervan parking" alone misses many
+  { textQuery: "public parking", includedType: "parking", kind: "parking", box: "showParking" }, // ordinary car parks: "campervan parking" alone misses many
+  // Many car parks are filed by Google only as a "transportation service" (e.g. a "parcheggio comunale" in Acireale); among
+  // those, a parking query returns almost only car parks (tested in Acireale, Catania, Syracuse).
+  { textQuery: "parking parcheggio", includedType: "transportation_service", kind: "parking", box: "showParking" },
 ];
 const KIND_RANK = ["camping", "rv", "reststop", "parking"]; // a place found by two searches takes the first of these
-// Car parks that Google files only as a "transportation service" are recognised by their name.
+// Car parks that Google files only as a "transportation service" are recognised by their name (old name-based search).
 const PARKING_NAME = /\b(parking|parcheggi[oa]?|parkplatz|parkeerplaats|aparcamiento|estacionamiento|stationnement|parque de estacionamento)\b/i;
 
 const KINDS = {
@@ -877,7 +880,7 @@ async function placeCoords(ids, prio = 0) {
 }
 
 $("search").onclick = async () => {
-  const queries = SEARCHES.filter((q) => (q.includedType === "campground" ? $("showCamping") : q.textQuery === "public parking" ? $("showParking") : $("showVan")).checked); // only search the kinds that are ticked
+  const queries = SEARCHES.filter((q) => $(q.box || (q.includedType === "campground" ? "showCamping" : "showVan")).checked); // only search the kinds that are ticked
   const bounds = map.getBounds();
   if (!bounds) return;
   lastSearch = { bounds, zoom: map.getZoom() };
