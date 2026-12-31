@@ -18,12 +18,13 @@ const ID_RE = /^[A-Za-z0-9_-]{10,300}$/;
 // Car-park search results that are no use for a van (the free search returns no names, so they are found when a card is
 // opened): motorbike or residents-only parking, bus stops, markets, garages. Only their place IDs are kept (allowed for good);
 // the app leaves them out of car-park results for everyone. Keep in step with NOT_VAN_PARKING in index.html.
-export const NOT_VAN_PARKING = /\bmoto|motocicl|residenti|\bbus\b|fermata|mercato|garage|autorimessa|autosilo|\bsilo\b|underground|multi.?stor|tiefgarage|parkhaus|sotterrane|interrat|couvert|covered|coperto|\bcoperta\b/i;
+export const NOT_VAN_PARKING = /\bmoto|motocicl|resident|\bhotel\b|pluripiano|multipiano|\bbus\b|fermata|mercato|garage|autorimessa|autosilo|\bsilo\b|underground|multi.?stor|tiefgarage|parkhaus|sotterrane|interrat|couvert|covered|coperto|\bcoperta\b/i;
 // Car-park results (from the "transportation service" search about a quarter are no use, see index.html SEARCHES) have
 // their name checked once, before anyone sees them: a Place Details Pro request ("displayName"), free up to 5,000 a month. PRO_MONTH
 // keeps below that, spread over the days left like the Essentials budget; what is over today's share shows unchecked.
 // Checked IDs are kept (good ones in place_checked, bad ones in place_junk); names are not.
 const PRO_MONTH = 4500;
+const CHECKED_SINCE = 1798734156446; // good-name checks before this (an older NOT_VAN_PARKING) are made again
 const JUNK_CHECKS_PER_DAY = 200; // each report is checked once with a Place Details Pro request (5,000 free a month)
 
 let ready = false;
@@ -101,7 +102,7 @@ export async function handlePlaces(request, env, path) {
   if (verify.length && env.PLACES_SERVER_KEY) {
     for (let i = 0; i < verify.length; i += 90) {
       const part = verify.slice(i, i + 90);
-      const { results } = await db.prepare("SELECT id FROM place_checked WHERE id IN (" + part.map(() => "?").join(",") + ")").bind(...part).all();
+      const { results } = await db.prepare("SELECT id FROM place_checked WHERE at >= ? AND id IN (" + part.map(() => "?").join(",") + ")").bind(CHECKED_SINCE, ...part).all();
       for (const r of results) known.add(r.id);
     }
     const unchecked = verify.filter((id) => !known.has(id));
@@ -124,7 +125,7 @@ export async function handlePlaces(request, env, path) {
         const done = names.filter(Boolean); // the names are only tested here, never stored
         const bad = done.filter(([, n]) => NOT_VAN_PARKING.test(n)).map(([id]) => id), good = done.filter(([, n]) => !NOT_VAN_PARKING.test(n)).map(([id]) => id);
         const stmts = bad.map((id) => db.prepare("INSERT OR IGNORE INTO place_junk (id, at) VALUES (?, ?)").bind(id, now))
-          .concat(good.map((id) => db.prepare("INSERT OR IGNORE INTO place_checked (id, at) VALUES (?, ?)").bind(id, now)));
+          .concat(good.map((id) => db.prepare("INSERT INTO place_checked (id, at) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET at = excluded.at").bind(id, now)));
         if (stmts.length) await db.batch(stmts);
         junk.push(...bad);
         bad.concat(good).forEach((id) => known.add(id));

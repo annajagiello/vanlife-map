@@ -492,7 +492,7 @@ const BUSINESS = ["car_dealer", "truck_dealer", "car_repair", "car_rental", "sto
 // Garages / underground / covered car parks (height limits, no room for campers): Google's own garage type, or a garage-like name on a parking place.
 // Car-park results no use for a van (see places.js, keep in step): hidden when their card shows the name, and reported so the
 // server leaves them out for everyone.
-const NOT_VAN_PARKING = /\bmoto|motocicl|residenti|\bbus\b|fermata|mercato|garage|autorimessa|autosilo|\bsilo\b|underground|multi.?stor|tiefgarage|parkhaus|sotterrane|interrat|couvert|covered|coperto|\bcoperta\b/i;
+const NOT_VAN_PARKING = /\bmoto|motocicl|resident|\bhotel\b|pluripiano|multipiano|\bbus\b|fermata|mercato|garage|autorimessa|autosilo|\bsilo\b|underground|multi.?stor|tiefgarage|parkhaus|sotterrane|interrat|couvert|covered|coperto|\bcoperta\b/i;
 const GARAGE_NAME = /garage|autosilo|\bsilo\b|underground|multi.?stor|tiefgarage|parkhaus|sotterrane|interrat|couvert|covered|coperto|\bcoperta\b/i;
 const isGarage = (p, kind) => (p.types || []).includes("parking_garage") || ((kind === "parking" || kind === "camperpark") && GARAGE_NAME.test(p.displayName || ""));
 const PARKING_FOR_CAMPERS = /camper|motorhome|motor-home|camping.?car|wohnmobil|caravan|\bsosta\b|\baire\b|stellplatz|autocaravan/i;
